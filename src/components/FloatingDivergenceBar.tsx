@@ -9,13 +9,6 @@ interface FloatingDivergenceBarProps {
   isSurging: boolean;
 }
 
-const FIELD_PREFIX: Record<WorldlineField, string> = {
-  origin: '0.000',
-  alpha: '1.048',
-  beta: '2.071',
-  gamma: '3.141',
-};
-
 /**
  * 苏联 IN-18 / IN-14 辉光管精密阴极金属丝数字路径 (viewBox 0 0 36 66)
  */
@@ -36,13 +29,59 @@ function randDigit(): string {
   return String(Math.floor(Math.random() * 10));
 }
 
-function makeTailDigits(baseLast3: string, stepOffset: number, jitter: boolean): string {
-  const numeric = parseInt(baseLast3, 10);
-  if (Number.isNaN(numeric) || jitter) {
-    return `${randDigit()}${randDigit()}${randDigit()}`;
+function formatMicros(micros: number): string {
+  const safe = Math.max(0, Math.min(9_999_999, Math.round(micros)));
+  const intPart = Math.floor(safe / 1_000_000);
+  const fracPart = String(safe % 1_000_000).padStart(6, '0');
+  return `${intPart}.${fracPart}`;
+}
+
+/**
+ * 在当前两站点的变动率开区间 [rangeMinMicros, rangeMaxMicros] 内，
+ * 围绕当前 3D 位置对应的基准变动率 baseMicros 做有界随机增减（均值回归随机游走），
+ * 保证绝不超出相邻两个站点的变动率上下限。
+ */
+function stepBoundedDivergence(
+  currentMicros: number,
+  tel: WorldlineTelemetry
+): number {
+  const minBound = tel.rangeMinMicros;
+  const maxBound = tel.rangeMaxMicros;
+  if (maxBound <= minBound) return minBound;
+
+  const span = maxBound - minBound;
+  const base = Math.max(minBound, Math.min(maxBound, tel.baseMicros));
+  // 跨大世界线区间（span 较大）限制在合理局部波段；同世界线两站之间按间距比例收束
+  const maxLocalRadius = span > 10_000 ? 85 : 32;
+  const localHalfBand = Math.max(4, Math.min(maxLocalRadius, Math.floor(span * 0.24)));
+
+  const bandMin = Math.max(minBound, base - localHalfBand);
+  const bandMax = Math.min(maxBound, base + localHalfBand);
+
+  // 如果用户正在滑行且当前读数落后于新位置波段，先平滑追向当前插值基准
+  let anchor = currentMicros;
+  if (anchor < bandMin || anchor > bandMax) {
+    anchor = Math.round(anchor + (base - anchor) * (tel.isMoving ? 0.55 : 0.4));
+    anchor = Math.max(bandMin, Math.min(bandMax, anchor));
   }
-  const shifted = ((numeric + stepOffset) % 1000 + 1000) % 1000;
-  return String(shifted).padStart(3, '0');
+
+  // 随机增减步长（移动中略活跃，停驻中途更细腻）
+  const maxStep = tel.isMoving
+    ? Math.max(3, Math.min(18, Math.floor(localHalfBand * 0.45)))
+    : Math.max(1, Math.min(7, Math.floor(localHalfBand * 0.26)));
+  const stepMag = 1 + Math.floor(Math.random() * maxStep);
+
+  // 轻微均值回归偏向，使随机增减始终自然往复，不会长时间贴死单侧边界
+  const bias = (base - anchor) / Math.max(1, localHalfBand);
+  const probUp = Math.max(0.18, Math.min(0.82, 0.5 + bias * 0.3));
+  const dir = Math.random() < probUp ? 1 : -1;
+
+  let next = Math.max(bandMin, Math.min(bandMax, anchor + dir * stepMag));
+  if (next === anchor && bandMax > bandMin) {
+    next = anchor < bandMax ? anchor + 1 : anchor - 1;
+  }
+
+  return Math.max(minBound, Math.min(maxBound, next));
 }
 
 interface NixieBulbProps {
@@ -143,8 +182,8 @@ NixieBulb.displayName = 'NixieBulb';
 
 /**
  * 精密硼硅玻璃 IN-18 辉光管世界线变动率仪（仅显示 8 支辉光管）：
- * - 同大世界线（α: 1.048xxx / β: 2.071xxx / γ: 3.141xxx）移动与未到站悬停期间：前 5 位稳固，仅后 3 位持续跳变；抵达站点时稳固锁定。
- * - 跨越大型世界线分歧（origin ↔ α ↔ β ↔ γ）或启动随机跃迁：全 8 支辉光管触发高压 Reading Steiner 级联跳变并依次落定至新世界线。
+ * - 未靠站（移动或中途停驻）期间：围绕当前位置基准变动率做有界随机增减波动，严格限定在前后相邻两个站点的变动率开区间内；抵达站点时稳固锁定。
+ * - 跨越大型世界线分歧（origin ↔ α ↔ β ↔ γ）或启动随机跃迁：全 8 支辉光管触发高压 Reading Steiner 级联跳变并落定至目标区间/站点。
  */
 export const FloatingDivergenceBar: React.FC<FloatingDivergenceBarProps> = ({
   telemetry,
@@ -159,16 +198,18 @@ export const FloatingDivergenceBar: React.FC<FloatingDivergenceBarProps> = ({
 
   const prevFieldRef = useRef<WorldlineField>(telemetry.field);
   const prevSettledRef = useRef<boolean>(telemetry.isSettledAtStation);
+  const currentMicrosRef = useRef<number>(telemetry.baseMicros);
   const shiftActiveRef = useRef(false);
   const shiftTimerRef = useRef<number | null>(null);
   const lockFlashTimerRef = useRef<number | null>(null);
   const telemetryRef = useRef(telemetry);
   telemetryRef.current = telemetry;
 
-  const triggerMajorShiftCascade = (targetField: WorldlineField, extended = false) => {
+  const triggerMajorShiftCascade = (extended = false) => {
     if (shiftTimerRef.current) window.clearInterval(shiftTimerRef.current);
 
     if (!isCharged) {
+      currentMicrosRef.current = telemetryRef.current.baseMicros;
       setDisplayDigits(telemetryRef.current.divergence);
       return;
     }
@@ -179,15 +220,16 @@ export const FloatingDivergenceBar: React.FC<FloatingDivergenceBarProps> = ({
 
     let tick = 0;
     const totalTicks = extended ? 24 : 18;
-    const prefix = FIELD_PREFIX[targetField];
 
     shiftTimerRef.current = window.setInterval(() => {
       tick += 1;
       const curTel = telemetryRef.current;
-      const curPrefix = FIELD_PREFIX[curTel.field] || prefix;
+      const landedMicros = curTel.isSettledAtStation
+        ? curTel.baseMicros
+        : stepBoundedDivergence(currentMicrosRef.current, curTel);
       const finalTarget = curTel.isSettledAtStation
         ? curTel.divergence
-        : `${curPrefix}${randDigit()}${randDigit()}${randDigit()}`;
+        : formatMicros(landedMicros);
 
       const lockProgress = Math.max(0, (tick - Math.floor(totalTicks * 0.42)) / (totalTicks * 0.58));
       const lockedUpTo = curTel.isSettledAtStation
@@ -204,30 +246,50 @@ export const FloatingDivergenceBar: React.FC<FloatingDivergenceBarProps> = ({
         shiftActiveRef.current = false;
         setIsMajorShift(false);
         setShiftPhase(8);
+        currentMicrosRef.current = landedMicros;
         setDisplayDigits(finalTarget);
         return;
       }
 
-      const nextChars = finalTarget.split('').map((ch, idx) => {
-        if (ch === '.') return '.';
-        if (idx < lockedUpTo) return ch;
-        return randDigit();
-      });
-      setDisplayDigits(nextChars.join(''));
+      if (extended) {
+        // Random multiverse warp: cascade across the full worldline span [0.000001, 3.141999]
+        const randFull = formatMicros(1 + Math.floor(Math.random() * 3_141_998));
+        const nextChars = finalTarget.split('').map((ch, idx) => {
+          if (ch === '.') return '.';
+          if (idx < lockedUpTo) return ch;
+          return randFull[idx] ?? randDigit();
+        });
+        setDisplayDigits(nextChars.join(''));
+        return;
+      }
+
+      // Bounded worldline crossing cascade: every single intermediate reading stays strictly inside [rangeMinMicros, rangeMaxMicros]
+      const lo = curTel.rangeMinMicros;
+      const hi = curTel.rangeMaxMicros;
+      if (hi > lo) {
+        const progress = tick / totalTicks;
+        const spread = Math.max(8, Math.round((hi - lo) * (1 - progress * 0.72)));
+        const winLo = Math.max(lo, landedMicros - spread);
+        const winHi = Math.min(hi, landedMicros + spread);
+        const sample = winLo + Math.floor(Math.random() * Math.max(1, winHi - winLo + 1));
+        setDisplayDigits(formatMicros(Math.max(lo, Math.min(hi, sample))));
+      } else {
+        setDisplayDigits(finalTarget);
+      }
     }, 42);
   };
 
   useEffect(() => {
     if (telemetry.field !== prevFieldRef.current) {
       prevFieldRef.current = telemetry.field;
-      triggerMajorShiftCascade(telemetry.field, false);
+      triggerMajorShiftCascade(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [telemetry.field, isCharged]);
 
   useEffect(() => {
     if (isSurging) {
-      triggerMajorShiftCascade(telemetryRef.current.field, true);
+      triggerMajorShiftCascade(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSurging]);
@@ -243,40 +305,52 @@ export const FloatingDivergenceBar: React.FC<FloatingDivergenceBarProps> = ({
     }
   }, [telemetry.isSettledAtStation, isCharged]);
 
+  // Sync exact station value when settled or when reduced-motion/静默态 is active
   useEffect(() => {
-    if (shiftActiveRef.current) return undefined;
-
+    if (shiftActiveRef.current) return;
     if (telemetry.isSettledAtStation || !isCharged) {
+      currentMicrosRef.current = telemetry.baseMicros;
       setDisplayDigits(telemetry.divergence);
+    }
+  }, [telemetry.divergence, telemetry.baseMicros, telemetry.isSettledAtStation, isCharged]);
+
+  // Bounded random increment/decrement walk whenever NOT settled at a station (strictly between the two adjacent stations)
+  useEffect(() => {
+    if (telemetry.isSettledAtStation || !isCharged) {
       return undefined;
     }
 
-    const prefix = FIELD_PREFIX[telemetry.field];
-    const baseTail = telemetry.divergence.slice(5, 8);
-    let step = 0;
+    let cancelled = false;
+    let timerId: number | null = null;
 
-    const intervalMs = telemetry.isMoving
-      ? Math.max(40, Math.round(92 - telemetry.speedNorm * 52))
-      : 230;
-
-    const tickTail = () => {
-      if (shiftActiveRef.current) return;
-      step += 1;
-      const tail = makeTailDigits(baseTail, step * 7, telemetry.isMoving);
-      setDisplayDigits(`${prefix}${tail}`);
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const curTel = telemetryRef.current;
+      const delayMs = curTel.isMoving
+        ? Math.max(52, Math.round(98 - curTel.speedNorm * 46))
+        : 185;
+      timerId = window.setTimeout(runTick, delayMs);
     };
 
-    tickTail();
-    const timer = window.setInterval(tickTail, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [
-    telemetry.divergence,
-    telemetry.field,
-    telemetry.isSettledAtStation,
-    telemetry.isMoving,
-    telemetry.speedNorm,
-    isCharged,
-  ]);
+    const runTick = () => {
+      if (cancelled) return;
+      const curTel = telemetryRef.current;
+      if (curTel.isSettledAtStation) return;
+
+      if (!shiftActiveRef.current) {
+        const nextMicros = stepBoundedDivergence(currentMicrosRef.current, curTel);
+        currentMicrosRef.current = nextMicros;
+        setDisplayDigits(formatMicros(nextMicros));
+      }
+      scheduleNext();
+    };
+
+    runTick();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [telemetry.isSettledAtStation, isCharged]);
 
   useEffect(() => {
     return () => {
@@ -293,7 +367,7 @@ export const FloatingDivergenceBar: React.FC<FloatingDivergenceBarProps> = ({
       className={`nixie-meter ${isMajorShift ? 'nixie-meter--shifting' : ''} ${
         telemetry.isSettledAtStation ? 'nixie-meter--settled' : 'nixie-meter--transit'
       } ${isReturning ? 'nixie-meter--returning' : ''}`}
-      aria-label={`世界线变动率仪 ${telemetry.divergence}`}
+      aria-label={`世界线变动率仪 ${normalizedDigits}`}
     >
       <div className="nixie-tube-row" role="status" aria-live="off">
         {normalizedDigits.split('').map((ch, idx) => (

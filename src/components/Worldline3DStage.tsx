@@ -11,8 +11,14 @@ export interface WorldlineTelemetry {
   stationIndex: number;
   /** Current major worldline attractor field (origin / alpha / beta / gamma) */
   field: WorldlineField;
-  /** Exact station divergence when settled, or field-aligned value in transit */
+  /** Exact station divergence when settled, or interpolated value between adjacent stations in transit */
   divergence: string;
+  /** Strict inclusive lower bound (millionths) between the two surrounding stations */
+  rangeMinMicros: number;
+  /** Strict inclusive upper bound (millionths) between the two surrounding stations */
+  rangeMaxMicros: number;
+  /** Interpolated base divergence (millionths) at current 3D worldline position */
+  baseMicros: number;
   /** True ONLY when physically settled at a station or origin (fixes the Nixie digits) */
   isSettledAtStation: boolean;
   /** True while actively gliding along the worldline */
@@ -44,12 +50,22 @@ const CARD_REVEAL_RADIUS = 148;
 const BASE_FOV = 660;
 const CAMERA_OFFSET_Z = 480;
 
-const FIELD_DEFAULT_PREFIX: Record<WorldlineField, string> = {
-  origin: '0.000',
-  alpha: '1.048',
-  beta: '2.071',
-  gamma: '3.141',
-};
+function divergenceToMicros(div: string): number {
+  const parsed = Math.round(parseFloat(div) * 1_000_000);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function formatMicros(micros: number): string {
+  const safe = Math.max(0, Math.min(9_999_999, Math.round(micros)));
+  const intPart = Math.floor(safe / 1_000_000);
+  const fracPart = String(safe % 1_000_000).padStart(6, '0');
+  return `${intPart}.${fracPart}`;
+}
+
+const STATION_DIVERGENCE_MICROS: number[] = [
+  0,
+  ...PORTALS.map((p) => divergenceToMicros(p.divergence)),
+];
 
 function getSpinePoint(z: number) {
   return {
@@ -109,6 +125,9 @@ function computeTelemetryFromZ(extZ: number, instVelocity: number): WorldlineTel
       stationIndex: 0,
       field: 'origin',
       divergence: '0.000000',
+      rangeMinMicros: 0,
+      rangeMaxMicros: 0,
+      baseMicros: 0,
       isSettledAtStation: true,
       isMoving: false,
       speedNorm: 0,
@@ -122,10 +141,14 @@ function computeTelemetryFromZ(extZ: number, instVelocity: number): WorldlineTel
   const distToNearest = Math.abs(clamped - nearestS * STATION_SPACING);
   if (distToNearest <= 24 && instVelocity < 1.8) {
     const portal = PORTALS[nearestS - 1];
+    const exactMicros = STATION_DIVERGENCE_MICROS[nearestS];
     return {
       stationIndex: nearestS,
       field: portal.branch,
       divergence: portal.divergence,
+      rangeMinMicros: exactMicros,
+      rangeMaxMicros: exactMicros,
+      baseMicros: exactMicros,
       isSettledAtStation: true,
       isMoving: false,
       speedNorm: 0,
@@ -134,14 +157,27 @@ function computeTelemetryFromZ(extZ: number, instVelocity: number): WorldlineTel
     };
   }
 
-  // Moving or stopped midway between stations: keep current field's prefix & dynamic tail
-  const tailNum = Math.floor(((continuousIndex * 317) % 1) * 899 + 100);
-  const prefix = FIELD_DEFAULT_PREFIX[field];
+  // Moving or stopped midway between two stations:
+  // Interpolate cleanly inside the strict open interval (lowStation, highStation)
+  const lowIdx = Math.max(0, Math.min(PORTALS.length - 1, Math.floor(continuousIndex)));
+  const highIdx = lowIdx + 1;
+  const lowMicros = STATION_DIVERGENCE_MICROS[lowIdx];
+  const highMicros = STATION_DIVERGENCE_MICROS[highIdx];
+  const rangeMinMicros = lowMicros + 1;
+  const rangeMaxMicros = Math.max(rangeMinMicros, highMicros - 1);
+  const frac = Math.max(0, Math.min(1, continuousIndex - lowIdx));
+  const baseMicros = Math.max(
+    rangeMinMicros,
+    Math.min(rangeMaxMicros, Math.round(lowMicros + (highMicros - lowMicros) * frac))
+  );
 
   return {
     stationIndex: nearestS,
     field,
-    divergence: `${prefix}${String(tailNum).padStart(3, '0')}`,
+    divergence: formatMicros(baseMicros),
+    rangeMinMicros,
+    rangeMaxMicros,
+    baseMicros,
     isSettledAtStation: false,
     isMoving,
     speedNorm,
