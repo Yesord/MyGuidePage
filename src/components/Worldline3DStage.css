@@ -1,0 +1,261 @@
+.wl3d-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: radial-gradient(ellipse 80% 70% at 50% 44%, #11122b 0%, #070713 58%, #04040a 100%);
+}
+
+/* ==================== WATER-DROP RIPPLE REVEALED STATION BACKDROP ==================== */
+.wl3d-backdrop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Exact viewport-space GPU clip-path synchronized 1:1 with the star-point water ripple */
+.wl3d-backdrop-ripple-mask {
+  position: absolute;
+  inset: 0;
+  clip-path: var(--ripple-clip, circle(0px at 50% 50%));
+  will-change: clip-path;
+}
+
+.wl3d-backdrop-slide {
+  position: absolute;
+  inset: -28px;
+  background-size: cover;
+  background-position: center;
+  opacity: 0;
+  filter: blur(2px) saturate(1.12);
+  will-change: transform, opacity;
+}
+
+/* Active slide smoothly reveals inside the expanding liquid water-drop wavefront at 60fps */
+.wl3d-backdrop-slide--current {
+  opacity: var(--bg-presence, 0);
+  transform: translate3d(var(--bg-px, 0px), var(--bg-py, 0px), 0) scale(var(--bg-scale, 1.03));
+}
+
+.wl3d-backdrop-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 72% 66% at 50% 45%,
+      color-mix(in srgb, var(--station-accent) 10%, rgba(6, 7, 16, 0.36)) 0%,
+      rgba(5, 6, 14, 0.8) 100%
+    ),
+    linear-gradient(180deg, rgba(5, 6, 14, 0.62) 0%, rgba(5, 6, 14, 0.32) 48%, rgba(5, 6, 14, 0.82) 100%);
+  transition: background 0.55s ease;
+}
+
+/* ==================== 3D VOLUMETRIC CANVAS ==================== */
+.wl3d-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.wl3d-origin-hitbox {
+  position: absolute;
+  z-index: 18;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Minimal Borderless Distant Star Coordinates */
+.wl3d-beacons-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+}
+
+.wl3d-distant-beacon {
+  position: absolute;
+  pointer-events: auto;
+  padding: 6px 8px;
+  background: transparent;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.wl3d-distant-beacon:hover .wl3d-beacon-code {
+  color: #ffffff;
+  text-shadow: 0 0 12px var(--aether-cyan);
+}
+
+.wl3d-beacon-code {
+  display: block;
+  margin-top: 16px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  color: rgba(206, 224, 250, 0.56);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+  transition: color 0.2s ease, text-shadow 0.2s ease;
+}
+
+/* Lusion Minimal Right-Edge Vertical Pill Progress Rail */
+.wl3d-scroll-rail {
+  position: fixed;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 35;
+  width: 18px;
+  height: min(210px, 34vh);
+  display: flex;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: none;
+  transition: opacity 0.35s ease;
+}
+
+.wl3d-stage--entering .wl3d-scroll-rail,
+.wl3d-stage--returning .wl3d-scroll-rail {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wl3d-scroll-track-line {
+  width: 2px;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(244, 205, 136, 0.16);
+  transition: background 0.2s ease;
+}
+
+.wl3d-scroll-rail:hover .wl3d-scroll-track-line {
+  background: rgba(244, 205, 136, 0.34);
+}
+
+.wl3d-scroll-pill-thumb {
+  position: absolute;
+  top: calc(var(--scroll-ratio, 0) * (100% - 28px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 28px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--gold-pale) 0%, var(--station-accent, #67e8ff) 100%);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--station-accent, #67e8ff) 75%, transparent);
+  transition: width 0.2s ease, box-shadow 0.2s ease;
+}
+
+.wl3d-scroll-rail:hover .wl3d-scroll-pill-thumb {
+  width: 6px;
+  box-shadow: 0 0 18px var(--station-accent, #67e8ff);
+}
+
+/* Station Card Physically Unfolding Directly Out of Its 3D Glowing Star-Point */
+.wl3d-active-card-wrapper {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 24;
+  width: min(436px, calc(100vw - 40px));
+  opacity: 0;
+  transform-origin: 50% 50%;
+  transform:
+    translate3d(var(--card-x, 50vw), var(--card-y, 42vh), 0)
+    translate(-50%, -50%)
+    scale(var(--card-sx, 0.025), var(--card-sy, 0.02));
+  will-change: transform, opacity;
+}
+
+/* Radiant optical aperture core flash that blooms while unfolding from the star-point and melts to 0 when open */
+.wl3d-card-light-core {
+  position: absolute;
+  inset: -6px;
+  z-index: 12;
+  border-radius: 22px;
+  pointer-events: none;
+  opacity: var(--unfold-glow, 0);
+  background: radial-gradient(
+    ellipse 86% 78% at 50% 50%,
+    rgba(255, 255, 255, 0.96) 0%,
+    color-mix(in srgb, var(--station-accent, #67e8ff) 72%, rgba(255, 240, 210, 0.7)) 42%,
+    transparent 82%
+  );
+  box-shadow:
+    0 0 28px color-mix(in srgb, var(--station-accent, #67e8ff) 80%, transparent),
+    inset 0 0 24px rgba(255, 255, 255, 0.72);
+  mix-blend-mode: screen;
+}
+
+/* Subtle Reading Steiner Screen Shimmer Pulse on Major Worldline Boundary Breach */
+.wl3d-field-shift-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 74% 68% at 50% 50%,
+    transparent 34%,
+    rgba(255, 146, 48, 0.24) 76%,
+    rgba(179, 136, 255, 0.22) 100%
+  );
+  animation: readingSteinerShimmer 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes readingSteinerShimmer {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  26% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+/* Silky Launch Ripple when opening a station site */
+.wl3d-launch-pulse {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 46%,
+    color-mix(in srgb, var(--launch-color, #67e8ff) 24%, transparent) 0%,
+    transparent 62%
+  );
+  animation: launchPortalPulse 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes launchPortalPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@media (max-width: 960px) {
+  .wl3d-active-card-wrapper {
+    width: min(420px, calc(100vw - 32px));
+  }
+}

@@ -1,0 +1,142 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  color-scheme: dark;
+  background-color: var(--bg-void);
+}
+
+body {
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background:
+    radial-gradient(ellipse 80% 55% at 50% -5%, rgba(67, 56, 202, 0.24) 0%, transparent 65%),
+    radial-gradient(ellipse 65% 45% at 50% 18%, rgba(52, 152, 255, 0.12) 0%, transparent 60%),
+    radial-gradient(ellipse 90% 45% at 50% 105%, rgba(184, 106, 52, 0.14) 0%, transparent 65%),
+    var(--bg-void);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  line-height: 1.55;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+}
+
+/* Custom Burnished Copper Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080710;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(184, 106, 52, 0.55), rgba(107, 54, 23, 0.7));
+  border-radius: 999px;
+  border: 2px solid #080710;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(244, 205, 136, 0.72), rgba(184, 106, 52, 0.85));
+}
+
+::selection {
+  background: rgba(103, 232, 255, 0.25);
+  color: var(--aether-core);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.page-shell {
+  position: relative;
+  z-index: 2;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.worldlines-shell {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  animation: worldlinesEmerge 0.65s var(--ease-mechanical);
+}
+
+@keyframes worldlinesEmerge {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+    filter: brightness(1.45);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+.content-container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* Subtle Masterpiece Copper Side Rail Accent */
+.masterpiece-frame-accent {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    linear-gradient(90deg, rgba(221, 150, 82, 0.06) 0, transparent 2px, transparent calc(100% - 2px), rgba(221, 150, 82, 0.06) 100%);
+}
+
+@media (max-width: 640px) {
+  .content-container {
+    padding: 0 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,67 @@
+.qr-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 4, 12, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+.qr-modal-card {
+  width: min(340px, 100%);
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(165deg, rgba(24, 17, 36, 0.98) 0%, rgba(11, 10, 22, 0.99) 100%);
+  border: 1px solid var(--border-copper-bright);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.76), 0 0 40px rgba(103, 232, 255, 0.16);
+}
+
+.qr-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(221, 150, 82, 0.24);
+  background: rgba(42, 21, 11, 0.45);
+}
+
+.qr-modal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--gold-pale);
+}
+
+.qr-modal-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-secondary);
+}
+
+.qr-modal-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-primary);
+}
+
+.qr-modal-body {
+  padding: 20px;
+  display: flex;
+  justify-content: center;
+}
+
+.qr-modal-img {
+  width: 100%;
+  max-width: 260px;
+  border-radius: 12px;
+  border: 1px solid rgba(244, 205, 136, 0.35);
+  background: #fff;
+}

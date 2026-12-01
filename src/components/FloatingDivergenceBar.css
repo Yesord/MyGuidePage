@@ -1,0 +1,434 @@
+/* ==================== PHOTOREALISTIC BOROSILICATE GLASS IN-18 NIXIE METER ==================== */
+.nixie-meter {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  user-select: none;
+  animation: nixieMeterArrive 0.64s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    opacity 0.42s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.42s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes nixieMeterArrive {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(20px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+.nixie-meter--returning {
+  opacity: 0;
+  transform: translateX(-50%) translateY(22px) scale(0.96);
+}
+
+.nixie-meter--shifting {
+  animation: nixieReadingSteinerJolt 0.15s linear infinite;
+}
+
+@keyframes nixieReadingSteinerJolt {
+  0% {
+    transform: translateX(-50%) translate3d(0px, 0px, 0);
+  }
+  25% {
+    transform: translateX(-50%) translate3d(-0.7px, 0.4px, 0);
+  }
+  50% {
+    transform: translateX(-50%) translate3d(0.7px, -0.35px, 0);
+  }
+  75% {
+    transform: translateX(-50%) translate3d(-0.45px, -0.4px, 0);
+  }
+  100% {
+    transform: translateX(-50%) translate3d(0.5px, 0.3px, 0);
+  }
+}
+
+/* ==================== 8 CRYSTAL VACUUM GLASS TUBES ==================== */
+.nixie-tube-row {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 7px;
+  padding: 0 14px;
+  margin-bottom: -1px;
+}
+
+.nixie-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Pitch-dark smoked borosilicate vacuum envelope — crisp glass edges, ZERO cloudy plastic glow */
+.nixie-glass {
+  position: relative;
+  width: 30px;
+  height: 68px;
+  border-radius: 15px 15px 3px 3px;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(255, 245, 236, 0.08) 0%,
+      rgba(6, 5, 8, 0.86) 11%,
+      rgba(3, 3, 6, 0.92) 50%,
+      rgba(6, 5, 8, 0.86) 89%,
+      rgba(255, 224, 198, 0.06) 100%
+    );
+  border: 0.75px solid rgba(255, 234, 214, 0.14);
+  border-top-color: rgba(255, 244, 232, 0.22);
+  border-bottom-color: rgba(88, 66, 48, 0.36);
+  box-shadow:
+    inset 1.5px 0 3px rgba(255, 118, 28, 0.16),
+    inset -1.5px 0 3px rgba(255, 108, 22, 0.12),
+    inset 0 -9px 10px rgba(0, 0, 0, 0.88),
+    0 6px 16px rgba(0, 0, 0, 0.76);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overflow: visible;
+  transition: box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.nixie-unit--dot .nixie-glass {
+  width: 21px;
+}
+
+/* Hand-blown pointed borosilicate glass exhaust seal tip */
+.nixie-exhaust-pip {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 6px;
+  height: 5.5px;
+  border-radius: 50% 50% 1px 1px;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 252, 246, 0.56) 0%,
+    rgba(24, 20, 22, 0.82) 52%,
+    rgba(255, 225, 200, 0.16) 100%
+  );
+  border: 0.75px solid rgba(255, 238, 222, 0.24);
+  border-bottom: none;
+}
+
+/* Curved top shoulder meniscus specular highlight */
+.nixie-dome-meniscus {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  right: 4px;
+  height: 11px;
+  border-radius: 12px 12px 0 0;
+  z-index: 5;
+  pointer-events: none;
+  border-top: 1px solid rgba(255, 250, 244, 0.28);
+  background: radial-gradient(
+    ellipse 70% 42% at 38% 12%,
+    rgba(255, 252, 246, 0.22) 0%,
+    transparent 82%
+  );
+}
+
+/* Ultra-fine stainless-steel hexagonal anode mesh inside vacuum cage */
+.nixie-anode-mesh {
+  position: absolute;
+  inset: 9px 3px 9px;
+  border-radius: 10px 10px 2px 2px;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0.25;
+  background-image:
+    repeating-linear-gradient(
+      60deg,
+      rgba(8, 6, 8, 0.85) 0px,
+      rgba(8, 6, 8, 0.85) 0.55px,
+      transparent 0.55px,
+      transparent 3.8px
+    ),
+    repeating-linear-gradient(
+      -60deg,
+      rgba(8, 6, 8, 0.85) 0px,
+      rgba(8, 6, 8, 0.85) 0.55px,
+      transparent 0.55px,
+      transparent 3.8px
+    );
+}
+
+/* Tight localized neon-argon ionization gas cloud right around the glowing cathode */
+.nixie-localized-gas {
+  position: absolute;
+  inset: 14px 3px 13px;
+  border-radius: 9px;
+  z-index: 1;
+  background: radial-gradient(
+    ellipse 64% 58% at 50% 52%,
+    rgba(255, 92, 16, 0.22) 0%,
+    rgba(210, 42, 0, 0.08) 54%,
+    transparent 100%
+  );
+  animation: nixieGasSubtleHum 3.8s ease-in-out infinite alternate;
+  animation-delay: calc(var(--tube-idx, 0) * -0.41s);
+}
+
+@keyframes nixieGasSubtleHum {
+  0% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.9;
+  }
+}
+
+/* Razor-crisp vertical borosilicate fresnel edge reflections (replaces wide milky stripe!) */
+.nixie-glass-fresnel {
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    rgba(255, 252, 248, 0.36) 8.5%,
+    rgba(255, 248, 240, 0.06) 13%,
+    transparent 18%,
+    transparent 87%,
+    rgba(255, 232, 212, 0.18) 92.5%,
+    transparent 96%
+  );
+}
+
+/* ==================== INTERNAL HARDWARE & ULTRA-FINE CATHODE WIRE SVG ==================== */
+.nixie-svg {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 2px 1.5px 1px;
+  display: block;
+  overflow: visible;
+}
+
+.nixie-hardware ellipse,
+.nixie-hardware line {
+  stroke: rgba(164, 148, 136, 0.22);
+  stroke-width: 0.6;
+}
+
+.nixie-hardware .nixie-wafer {
+  fill: rgba(34, 24, 20, 0.92);
+  stroke: rgba(168, 134, 102, 0.28);
+  stroke-width: 0.55;
+}
+
+.nixie-hardware .nixie-lead {
+  stroke: rgba(186, 152, 118, 0.38);
+  stroke-width: 0.65;
+}
+
+/* Unlit stacked dark metal cathode digits inside the glass */
+.nixie-ghost-stack path {
+  stroke: rgba(164, 142, 128, 0.14);
+  stroke-width: 0.72;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Tight, razor-sharp incandescent cathode plasma (NO blurry plastic glow!) */
+.nixie-lit-group {
+  filter:
+    drop-shadow(0 0 2.2px rgba(255, 142, 34, 0.95))
+    drop-shadow(0 0 6.5px rgba(255, 66, 0, 0.66))
+    drop-shadow(0 0 14px rgba(255, 42, 0, 0.28));
+  transition: filter 0.16s ease;
+}
+
+.nixie-wire-aura {
+  stroke: rgba(255, 54, 0, 0.34);
+  stroke-width: 4.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nixie-wire-mid {
+  stroke: #ff7c18;
+  stroke-width: 2.05;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nixie-wire-core {
+  stroke: #fff9ea;
+  stroke-width: 0.92;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nixie-dot-aura {
+  fill: rgba(255, 58, 0, 0.32);
+}
+
+.nixie-dot-mid {
+  fill: #ff7e1a;
+}
+
+.nixie-dot-core {
+  fill: #fff9ea;
+}
+
+/* Active cycling tail digits during same-worldline movement */
+.nixie-unit--active-tail .nixie-glass {
+  box-shadow:
+    inset 1.5px 0 4px rgba(255, 134, 34, 0.26),
+    inset -1.5px 0 4px rgba(255, 118, 28, 0.2),
+    inset 0 -9px 10px rgba(0, 0, 0, 0.86),
+    0 0 14px rgba(255, 98, 18, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.76);
+}
+
+/* High-voltage plasma surge when crossing Major Worldlines (Reading Steiner) */
+.nixie-unit--surge .nixie-glass {
+  border-color: rgba(255, 224, 168, 0.56);
+  box-shadow:
+    inset 0 0 10px rgba(255, 162, 62, 0.34),
+    0 0 22px rgba(255, 112, 22, 0.55),
+    0 6px 16px rgba(0, 0, 0, 0.8);
+}
+
+.nixie-unit--surge .nixie-lit-group {
+  filter:
+    drop-shadow(0 0 3.5px rgba(255, 238, 184, 1))
+    drop-shadow(0 0 10px rgba(255, 122, 26, 0.95))
+    drop-shadow(0 0 22px rgba(255, 54, 0, 0.65));
+}
+
+.nixie-unit--surge .nixie-wire-core {
+  stroke: #ffffff;
+  stroke-width: 1.2;
+}
+
+/* Subtle crisp cathode settle glint when locking onto a station */
+.nixie-unit--lock-flash .nixie-glass {
+  border-color: rgba(255, 218, 158, 0.4);
+  box-shadow:
+    inset 0 0 8px rgba(255, 158, 66, 0.26),
+    0 0 16px rgba(255, 116, 26, 0.34),
+    0 6px 16px rgba(0, 0, 0, 0.76);
+}
+
+/* ==================== RECESSED MACHINED BRONZE SOCKET BEZEL ==================== */
+.nixie-socket-bezel {
+  width: 26px;
+  height: 4px;
+  border-radius: 1.5px 1.5px 0 0;
+  background: linear-gradient(
+    90deg,
+    #110f12 0%,
+    #352921 26%,
+    #1b1616 52%,
+    #3c2e24 78%,
+    #0f0d10 100%
+  );
+  border: 0.5px solid rgba(196, 150, 102, 0.26);
+  border-bottom: none;
+  box-shadow: inset 0 1px 0 rgba(255, 198, 138, 0.2);
+}
+
+.nixie-unit--dot .nixie-socket-bezel {
+  width: 18px;
+}
+
+/* ==================== ULTRA-SLIM MACHINED DARK TITANIUM INSTRUMENT RAIL ==================== */
+.nixie-rail {
+  position: relative;
+  z-index: 1;
+  width: calc(100% + 4px);
+  height: 11px;
+  border-radius: 3px 3px 6px 6px;
+  background: linear-gradient(
+    180deg,
+    rgba(38, 33, 35, 0.96) 0%,
+    rgba(16, 14, 18, 0.98) 42%,
+    rgba(8, 7, 11, 0.99) 100%
+  );
+  border: 0.75px solid rgba(178, 138, 96, 0.24);
+  border-top-color: rgba(236, 186, 128, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 186, 0.14),
+    0 12px 30px rgba(0, 0, 0, 0.88),
+    0 2px 10px rgba(0, 0, 0, 0.75);
+  overflow: hidden;
+}
+
+/* Crisp warm reflection of the glowing glass tubes across the brushed top bevel */
+.nixie-rail-specular {
+  position: absolute;
+  top: 0;
+  left: 6%;
+  right: 6%;
+  height: 3.5px;
+  background: radial-gradient(
+    ellipse 58% 100% at 50% 0%,
+    rgba(255, 126, 30, 0.42) 0%,
+    rgba(255, 76, 12, 0.1) 70%,
+    transparent 100%
+  );
+}
+
+.nixie-meter--shifting .nixie-rail-specular {
+  background: radial-gradient(
+    ellipse 66% 100% at 50% 0%,
+    rgba(255, 206, 114, 0.78) 0%,
+    rgba(255, 108, 20, 0.34) 72%,
+    transparent 100%
+  );
+}
+
+/* Subtle exposed hairline copper-gold instrument bus trace */
+.nixie-rail-copper-trace {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 2.5px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(198, 146, 86, 0.34) 18%,
+    rgba(232, 180, 116, 0.48) 50%,
+    rgba(198, 146, 86, 0.34) 82%,
+    transparent 100%
+  );
+}
+
+@media (max-width: 680px) {
+  .nixie-meter {
+    bottom: 14px;
+    transform: translateX(-50%) scale(0.84);
+    transform-origin: center bottom;
+  }
+
+  .nixie-meter--returning {
+    transform: translateX(-50%) translateY(20px) scale(0.8);
+  }
+
+  .nixie-tube-row {
+    gap: 5px;
+    padding: 0 10px;
+  }
+}
