@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { PortalArtworkConfig } from '../data/portals';
+import { AdaptiveFramePacer, dampLerp } from '../utils/framePacer';
 
 interface LivingPaintingWebGLProps {
   artwork: PortalArtworkConfig;
@@ -432,20 +433,35 @@ export const LivingPaintingWebGL: React.FC<LivingPaintingWebGLProps> = ({
 
     let rafId = 0;
     const startTime = performance.now();
+    const pacer = new AdaptiveFramePacer(startTime);
     let smoothPointerX = 0;
     let smoothPointerY = 0;
+    let prevApproach = approachRef.current;
     let lastEmitKey = '';
 
     const renderLoop = (now: number) => {
+      rafId = window.requestAnimationFrame(renderLoop);
+
+      const approach = approachRef.current;
+      const warp = warpProgressRef.current;
+      const isActive =
+        warp > 0.001 ||
+        Math.abs(approach - prevApproach) > 0.0006 ||
+        Math.abs(pointerRef.current.x - smoothPointerX) > 0.004 ||
+        Math.abs(pointerRef.current.y - smoothPointerY) > 0.004;
+
+      const { shouldDraw, dtScale } = pacer.step(now, isActive);
+      if (!shouldDraw) return;
+
+      prevApproach = approach;
       const { artwork: art, isCharged: charged } = propsRef.current;
       const elapsed = (now - startTime) * 0.001;
-      const approach = approachRef.current;
       const appEase = approach * approach * (3 - 2 * approach);
       const approachZoom = 1.02 + (1.44 - 1.02) * appEase;
-      const warp = warpProgressRef.current;
 
-      smoothPointerX += (pointerRef.current.x - smoothPointerX) * 0.06;
-      smoothPointerY += (pointerRef.current.y - smoothPointerY) * 0.06;
+      const pLerp = dampLerp(0.06, dtScale);
+      smoothPointerX += (pointerRef.current.x - smoothPointerX) * pLerp;
+      smoothPointerY += (pointerRef.current.y - smoothPointerY) * pLerp;
 
       const [iw, ih] = imageSizeRef.current;
       const emitKey = `${art.id}|${viewW}|${viewH}|${approachZoom.toFixed(3)}`;
@@ -501,7 +517,6 @@ export const LivingPaintingWebGL: React.FC<LivingPaintingWebGLProps> = ({
       gl.uniform2f(uPointer, smoothPointerX, smoothPointerY);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
-      rafId = window.requestAnimationFrame(renderLoop);
     };
 
     rafId = window.requestAnimationFrame(renderLoop);

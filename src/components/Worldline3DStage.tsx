@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PORTALS, type PortalItem } from '../data/portals';
 import { PortalCard } from './PortalCard';
+import { AdaptiveFramePacer, dampLerp } from '../utils/framePacer';
 import './Worldline3DStage.css';
 
 export type WorldlineField = 'origin' | 'alpha' | 'beta' | 'gamma';
@@ -827,6 +828,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     let lastBeaconsSig = '';
     let lastOriginSig = '';
     let lastTerminusSig = '';
+    const pacer = new AdaptiveFramePacer(performance.now());
 
     const project = (wx: number, wy: number, wz: number): ProjectedPt | null => {
       const cam = camPosRef.current;
@@ -846,7 +848,9 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       };
     };
 
-    const renderFrame = () => {
+    const renderFrame = (now: number) => {
+      rafId = window.requestAnimationFrame(renderFrame);
+
       const {
         isCharged: charged,
         isSurging: surging,
@@ -854,26 +858,42 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         isReturning: returning,
         isEnteringChronicle: enteringChronicle,
       } = liveRef.current;
+
+      const desiredZ = returning ? 0 : enteringChronicle ? TERMINUS_Z : targetZRef.current;
+      const diffZ = desiredZ - extendedZRef.current;
+      const hasActiveRipple =
+        Boolean(waterRippleRef.current) && (waterRippleRef.current?.progress ?? 1) < 0.995;
+      const isSceneActive =
+        Math.abs(diffZ) > 0.8 ||
+        entering ||
+        returning ||
+        enteringChronicle ||
+        surging ||
+        hasActiveRipple ||
+        fieldShiftWaveRef.current > 0.01 ||
+        shockwavesRef.current.length > 0;
+
+      const { shouldDraw, dtScale } = pacer.step(now, isSceneActive);
+      if (!shouldDraw) return;
+
       const enterP = enterProgressRef.current;
       const retP = returnProgressRef.current;
       const chronP = chronicleProgressRef.current;
       const enterBell = entering ? Math.sin(enterP * Math.PI) : 0;
       const retBell = returning ? Math.sin(retP * Math.PI) : 0;
-      time += charged ? (surging || returning || enteringChronicle ? 0.042 : 0.017) : 0.002;
+      time += (charged ? (surging || returning || enteringChronicle ? 0.042 : 0.017) : 0.002) * dtScale;
 
-      const desiredZ = returning ? 0 : enteringChronicle ? TERMINUS_Z : targetZRef.current;
       const prevExtZ = extendedZRef.current;
-      const diffZ = desiredZ - prevExtZ;
       const lerpRate = charged ? (surging || returning || enteringChronicle ? 0.12 : 0.078) : 0.22;
 
       if (Math.abs(diffZ) < 0.8) {
         extendedZRef.current = desiredZ;
       } else {
-        extendedZRef.current += diffZ * lerpRate;
+        extendedZRef.current += diffZ * dampLerp(lerpRate, dtScale);
       }
 
       const extZ = extendedZRef.current;
-      const signedVel = extZ - prevExtZ;
+      const signedVel = (extZ - prevExtZ) / Math.max(0.5, dtScale);
       const instVelocity = Math.abs(signedVel);
       const warpFactor = Math.min(1, instVelocity / 30 + retP * 0.9 + chronP * 0.85);
 
@@ -910,22 +930,22 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         }
       }
       if (fieldShiftWaveRef.current > 0.004) {
-        fieldShiftWaveRef.current *= 0.935;
+        fieldShiftWaveRef.current *= Math.pow(0.935, dtScale);
       } else {
         fieldShiftWaveRef.current = 0;
       }
       const shiftWave = fieldShiftWaveRef.current;
 
-      smoothVelRef.current += (signedVel - smoothVelRef.current) * 0.14;
+      smoothVelRef.current += (signedVel - smoothVelRef.current) * dampLerp(0.14, dtScale);
       const curveTurn = getSpinePoint(extZ + 24).x - getSpinePoint(extZ - 24).x;
       const desiredRoll = charged
         ? Math.max(-0.052, Math.min(0.052, smoothVelRef.current * curveTurn * 0.00022))
         : 0;
-      camRollRef.current += (desiredRoll - camRollRef.current) * 0.1;
+      camRollRef.current += (desiredRoll - camRollRef.current) * dampLerp(0.1, dtScale);
 
       const desiredFov =
         BASE_FOV + warpFactor * 92 + retBell * 96 + enterBell * 72 + chronP * 130 + shiftWave * 58;
-      dynamicFovRef.current += (desiredFov - dynamicFovRef.current) * 0.1;
+      dynamicFovRef.current += (desiredFov - dynamicFovRef.current) * dampLerp(0.1, dtScale);
 
       // Compute continuous station proximity presence (drives optical star-point unfold & backdrop fade!)
       const continuousIdx = extZ / STATION_SPACING;
@@ -972,9 +992,11 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const desiredCamZ =
         extZ - CAMERA_OFFSET_Z * (1 - retP * 0.68 - chronP * 0.72) - enterPullback;
 
-      camPosRef.current.x += (desiredCamX - camPosRef.current.x) * 0.075;
-      camPosRef.current.y += (desiredCamY - camPosRef.current.y) * 0.075;
-      camPosRef.current.z += (desiredCamZ - camPosRef.current.z) * (returning ? 0.095 : 0.088);
+      const camXYRate = dampLerp(0.075, dtScale);
+      const camZRate = dampLerp(returning ? 0.095 : 0.088, dtScale);
+      camPosRef.current.x += (desiredCamX - camPosRef.current.x) * camXYRate;
+      camPosRef.current.y += (desiredCamY - camPosRef.current.y) * camXYRate;
+      camPosRef.current.z += (desiredCamZ - camPosRef.current.z) * camZRate;
 
       // Compute exact 3D star-point unfold & full-page Water-Drop Ripple AFTER camera update (zero 1-frame lag!)
       let activeCardAnchor: {
@@ -1048,7 +1070,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
             ) + 160;
 
           if (ripple.progress < 1) {
-            ripple.progress = Math.min(1, ripple.progress + (charged ? 0.0138 : 1));
+            ripple.progress = Math.min(1, ripple.progress + (charged ? 0.0138 * dtScale : 1));
           }
 
           const easeWave = 1 - Math.pow(1 - ripple.progress, 2.45);
@@ -1155,7 +1177,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         : 0;
 
       for (const st of tunnelStars) {
-        st.z -= starAdvance * st.speed;
+        st.z -= starAdvance * st.speed * dtScale;
         if (st.z < 36) {
           st.z = 2280 + Math.random() * 140;
           st.angle = Math.random() * Math.PI * 2;
@@ -1309,6 +1331,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           if (silkPts.length >= 2) {
             ctx.save();
             ctx.globalCompositeOperation = 'lighter';
+            ctx.shadowBlur = 0;
             const sGrad = ctx.createLinearGradient(
               silkPts[0].x,
               silkPts[0].y,
@@ -1323,8 +1346,6 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
             traceSmoothSpline(ctx, silkPts);
             ctx.strokeStyle = sGrad;
             ctx.lineWidth = silk.width;
-            ctx.shadowColor = silk.color;
-            ctx.shadowBlur = 7;
             ctx.stroke();
             ctx.restore();
           }
@@ -1353,7 +1374,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         ctx.globalCompositeOperation = 'lighter';
         for (const p of stardust) {
           if (charged) {
-            p.t += p.speed * (1 + warpFactor * 2.5);
+            p.t += p.speed * (1 + warpFactor * 2.5) * dtScale;
             if (p.t >= 1) {
               p.t = 0;
               p.phase = Math.random() * Math.PI * 2;
@@ -1628,7 +1649,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       // ==================== 6. ARRIVAL SHOCKWAVE RIPPLES ====================
       for (let i = shockwavesRef.current.length - 1; i >= 0; i--) {
         const sw = shockwavesRef.current[i];
-        sw.progress += 0.028;
+        sw.progress += 0.028 * dtScale;
         if (sw.progress >= 1) {
           shockwavesRef.current.splice(i, 1);
           continue;
@@ -1856,8 +1877,6 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           liveRef.current.onTelemetryChange(tel);
         }
       }
-
-      rafId = window.requestAnimationFrame(renderFrame);
     };
 
     rafId = window.requestAnimationFrame(renderFrame);

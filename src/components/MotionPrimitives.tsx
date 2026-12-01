@@ -24,9 +24,9 @@ export const ClickSparkLayer: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.floor(window.innerWidth * dpr);
       canvas.height = Math.floor(window.innerHeight * dpr);
       canvas.style.width = `${window.innerWidth}px`;
@@ -35,6 +35,61 @@ export const ClickSparkLayer: React.FC<{ enabled: boolean }> = ({ enabled }) => 
     };
     resize();
     window.addEventListener('resize', resize);
+
+    let rafId = 0;
+    let lastDraw = 0;
+    const DURATION = 420;
+    const SPARK_COUNT = 8;
+    const MAX_RADIUS = 28;
+    const MIN_INTERVAL_MS = 1000 / 60 - 0.6;
+
+    const render = (now: number) => {
+      if (burstsRef.current.length === 0) {
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        rafId = 0;
+        return;
+      }
+
+      rafId = window.requestAnimationFrame(render);
+      if (now - lastDraw < MIN_INTERVAL_MS) return;
+      lastDraw = now;
+
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+
+      for (let i = burstsRef.current.length - 1; i >= 0; i--) {
+        const b = burstsRef.current[i];
+        const raw = (now - b.startTime) / DURATION;
+        if (raw >= 1) {
+          burstsRef.current.splice(i, 1);
+          continue;
+        }
+
+        const ease = 1 - Math.pow(1 - raw, 3);
+        const dist = ease * MAX_RADIUS;
+        const lineLen = (1 - ease) * 9.5;
+        const alpha = (1 - raw) * 0.92;
+
+        for (let s = 0; s < SPARK_COUNT; s++) {
+          const angle = (s / SPARK_COUNT) * Math.PI * 2 + 0.22;
+          const x1 = b.x + Math.cos(angle) * dist;
+          const y1 = b.y + Math.sin(angle) * dist;
+          const x2 = b.x + Math.cos(angle) * (dist + lineLen);
+          const y2 = b.y + Math.sin(angle) * (dist + lineLen);
+
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.strokeStyle = s % 2 === 0 ? b.color : '#fff6e0';
+          ctx.globalAlpha = alpha;
+          ctx.lineWidth = 1.45 * (1 - raw * 0.45);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
 
     const onPointerDown = (event: PointerEvent) => {
       if (!enabledRef.current) return;
@@ -47,65 +102,17 @@ export const ClickSparkLayer: React.FC<{ enabled: boolean }> = ({ enabled }) => 
         startTime: performance.now(),
         color: Math.random() > 0.4 ? '#67e8ff' : '#f4cd88',
       });
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(render);
+      }
     };
 
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
 
-    let rafId = 0;
-    const DURATION = 420;
-    const SPARK_COUNT = 8;
-    const MAX_RADIUS = 28;
-
-    const render = (now: number) => {
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-
-      if (burstsRef.current.length > 0) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.lineCap = 'round';
-
-        for (let i = burstsRef.current.length - 1; i >= 0; i--) {
-          const b = burstsRef.current[i];
-          const raw = (now - b.startTime) / DURATION;
-          if (raw >= 1) {
-            burstsRef.current.splice(i, 1);
-            continue;
-          }
-
-          // Smooth cubic ease-out expansion
-          const ease = 1 - Math.pow(1 - raw, 3);
-          const dist = ease * MAX_RADIUS;
-          const lineLen = (1 - ease) * 9.5;
-          const alpha = (1 - raw) * 0.92;
-
-          for (let s = 0; s < SPARK_COUNT; s++) {
-            const angle = (s / SPARK_COUNT) * Math.PI * 2 + 0.22;
-            const x1 = b.x + Math.cos(angle) * dist;
-            const y1 = b.y + Math.sin(angle) * dist;
-            const x2 = b.x + Math.cos(angle) * (dist + lineLen);
-            const y2 = b.y + Math.sin(angle) * (dist + lineLen);
-
-            ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x2, y2);
-            ctx.strokeStyle = s % 2 === 0 ? b.color : '#fff6e0';
-            ctx.globalAlpha = alpha;
-            ctx.lineWidth = 1.45 * (1 - raw * 0.45);
-            ctx.stroke();
-          }
-        }
-        ctx.restore();
-      }
-
-      rafId = window.requestAnimationFrame(render);
-    };
-
-    rafId = window.requestAnimationFrame(render);
-
     return () => {
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointerdown', onPointerDown);
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, []);
 
@@ -183,9 +190,15 @@ export const ScrambleText: React.FC<ScrambleTextProps> = ({
 
     let rafId = 0;
     const start = performance.now();
+    let lastDraw = 0;
 
     const tick = (now: number) => {
       const progress = Math.min(1, (now - start) / duration);
+      if (progress < 1 && lastDraw > 0 && now - lastDraw < 30) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      lastDraw = now;
       const lockedCount = Math.floor(progress * text.length);
 
       let result = '';

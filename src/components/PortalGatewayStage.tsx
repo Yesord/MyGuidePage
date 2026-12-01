@@ -5,6 +5,7 @@ import {
   type PortalArtworkId,
 } from '../data/portals';
 import { LivingPaintingWebGL } from './LivingPaintingWebGL';
+import { AdaptiveFramePacer, dampLerp } from '../utils/framePacer';
 import './PortalGatewayStage.css';
 
 interface PortalGatewayStageProps {
@@ -352,6 +353,7 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
 
     let rafId = 0;
     let time = 0;
+    const pacer = new AdaptiveFramePacer(performance.now());
 
     const drawAstrolabeRing = (
       cx: number,
@@ -421,7 +423,9 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       ctx.restore();
     };
 
-    const draw = () => {
+    const draw = (now: number) => {
+      rafId = window.requestAnimationFrame(draw);
+
       const {
         artwork: art,
         isCharged: charged,
@@ -429,20 +433,24 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
         isEmerging: emerging,
       } = liveRef.current;
 
-      // Smooth damped camera approach interpolation (0 = far vista, 1 = standing right before the door)
       const diffApp = targetApproachRef.current - approachRef.current;
+      const warp = warpProgressRef.current;
+      const isActive = warp > 0.001 || Math.abs(diffApp) > 0.002 || warpingIn || emerging;
+      const { shouldDraw, dtScale } = pacer.step(now, isActive);
+      if (!shouldDraw) return;
+
+      // Smooth frame-rate independent camera approach interpolation (0 = far vista, 1 = standing right before the door)
       if (Math.abs(diffApp) < 0.001) {
         approachRef.current = targetApproachRef.current;
       } else {
-        approachRef.current += diffApp * (charged ? 0.085 : 0.25);
+        approachRef.current += diffApp * dampLerp(charged ? 0.085 : 0.25, dtScale);
       }
 
       const app = approachRef.current;
-      const warp = warpProgressRef.current;
       const { x: cx, y: cy, radiusPx } = portalScreenRef.current;
-      time += 0.016;
+      time += 0.016 * dtScale;
 
-      // Drive minimalist translucent far-cue & door-threshold whisper smoothly at 60fps
+      // Drive minimalist translucent far-cue & door-threshold whisper smoothly
       if (farCueRef.current) {
         const cueOpacity =
           warpingIn || emerging ? 0 : Math.max(0, 1 - app / 0.36) * 0.62;
@@ -461,7 +469,6 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       ctx.clearRect(0, 0, width, height);
 
       if ((!charged && warp <= 0.001) || warp >= 0.996) {
-        rafId = window.requestAnimationFrame(draw);
         return;
       }
 
@@ -550,7 +557,7 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       const orbitExpand = 1 + Math.pow(warp, 1.55) * 3.1;
       const appEnergy = 0.65 + 0.35 * app;
       for (const fil of filaments) {
-        fil.angle += fil.speed * (0.016 + warpSin * 0.042) * dir;
+        fil.angle += fil.speed * (0.016 + warpSin * 0.042) * dir * dtScale;
         const r = radiusPx * fil.radiusMul * orbitExpand;
         if (r > Math.max(width, height) * 1.35) continue;
 
@@ -604,8 +611,8 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       const baseVelocity = (0.002 + approachVelBoost + Math.pow(warp, 1.2) * 0.044) * effDir;
 
       for (const sp of sparks) {
-        sp.z -= baseVelocity * (0.62 + sp.spread * 0.44);
-        sp.angle += (0.003 + warpSin * 0.018) * (sp.hue === 'secondary' ? -1 : 1) * effDir;
+        sp.z -= baseVelocity * (0.62 + sp.spread * 0.44) * dtScale;
+        sp.angle += (0.003 + warpSin * 0.018) * (sp.hue === 'secondary' ? -1 : 1) * effDir * dtScale;
 
         if (sp.z <= 0.04) {
           sp.z = 0.96 + Math.random() * 0.08;
@@ -688,7 +695,6 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       }
 
       ctx.restore();
-      rafId = window.requestAnimationFrame(draw);
     };
 
     rafId = window.requestAnimationFrame(draw);
