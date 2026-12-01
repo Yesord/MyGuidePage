@@ -1863,10 +1863,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
             onClick={() => {
               targetZRef.current = b.stationNum * STATION_SPACING;
             }}
-            aria-label={`延伸至 ${b.portal.code}`}
-          >
-            <span className="wl3d-beacon-code">{b.portal.code}</span>
-          </button>
+            aria-label={`延伸至 ${b.portal.title}`}
+          />
         ))}
       </div>
 
