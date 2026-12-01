@@ -85,6 +85,20 @@ export interface TimelineMilestone {
 export const CUSTOM_PORTAL_VIDEO_URL: string | null = null;
 
 export const PORTAL_ARTWORKS: Record<PortalArtworkId, PortalArtworkConfig> = {
+  aer: {
+    id: 'aer',
+    shortLabel: '以太之乱 · AER',
+    title: 'Planar Bridge · Aether Revolt',
+    artist: 'Chase Stone',
+    setCode: 'AER #171',
+    imageSrc: './static/img/planar-bridge-aer.jpg',
+    portalCenter: [0.505, 0.455],
+    portalRadius: 0.27,
+    primaryRgb: [96, 236, 255],
+    secondaryRgb: [244, 140, 168],
+    flavorQuote: 'It is finished. Now the real work can begin.',
+    flavorCredit: 'Tezzeret · AER #171',
+  },
   mps: {
     id: 'mps',
     shortLabel: '发明杰作 · MPS',
@@ -99,20 +113,6 @@ export const PORTAL_ARTWORKS: Record<PortalArtworkId, PortalArtworkConfig> = {
     flavorQuote:
       "Rashmi's design was just the beginning. We are most eager to see what the High Consul has planned for it.",
     flavorCredit: "Consulate engineer's log · MPS #045",
-  },
-  aer: {
-    id: 'aer',
-    shortLabel: '乙太之乱 · AER',
-    title: 'Planar Bridge · Aether Revolt',
-    artist: 'Chase Stone',
-    setCode: 'AER #171',
-    imageSrc: './static/img/planar-bridge-aer.jpg',
-    portalCenter: [0.505, 0.455],
-    portalRadius: 0.27,
-    primaryRgb: [96, 236, 255],
-    secondaryRgb: [244, 140, 168],
-    flavorQuote: 'It is finished. Now the real work can begin.',
-    flavorCredit: 'Tezzeret · AER #171',
   },
 };
 
@@ -395,9 +395,6 @@ export const CHRONICLE_PROFILE = {
   location: 'China · GuangDong',
   affiliation: 'SZU',
   avatar: './static/img/logo.png',
-  planeswalkerImage: './static/img/planeswalker-chronicle.jpg',
-  planeswalkerName: 'Jace, the Mind Sculptor · 心灵塑师杰斯',
-  planeswalkerArtist: 'Jason Chan',
   tags: ['博一', '摄影', '健身', '电子', '胶佬', 'ACGN', '旅行', '阅读', '牌佬'],
 };
 

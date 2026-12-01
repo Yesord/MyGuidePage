@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChroniclePage } from './components/ChroniclePage';
+import { ChronicleDrawer } from './components/ChronicleDrawer';
 import { CommandPalette } from './components/CommandPalette';
 import { FloatingDivergenceBar } from './components/FloatingDivergenceBar';
 import { FloatingSettingsButton } from './components/FloatingSettingsButton';
@@ -9,14 +9,7 @@ import { QrModal } from './components/QrModal';
 import { Worldline3DStage, type WorldlineTelemetry } from './components/Worldline3DStage';
 import { PORTALS, type PortalArtworkId } from './data/portals';
 
-type StageMode =
-  | 'portal'
-  | 'warping-in'
-  | 'worldlines'
-  | 'warping-out'
-  | 'entering-chronicle'
-  | 'chronicle'
-  | 'leaving-chronicle';
+type StageMode = 'portal' | 'warping-in' | 'worldlines' | 'warping-out';
 
 const ORIGIN_TELEMETRY: WorldlineTelemetry = {
   stationIndex: 0,
@@ -29,23 +22,10 @@ const ORIGIN_TELEMETRY: WorldlineTelemetry = {
   continuousIndex: 0,
 };
 
-const FINAL_STATION = PORTALS[PORTALS.length - 1];
-const TERMINUS_RETURN_TELEMETRY: WorldlineTelemetry = {
-  stationIndex: PORTALS.length,
-  field: FINAL_STATION.branch,
-  divergence: FINAL_STATION.divergence,
-  isSettledAtStation: true,
-  isMoving: false,
-  speedNorm: 0,
-  accent: FINAL_STATION.accent,
-  continuousIndex: PORTALS.length,
-};
-
 export const App: React.FC = () => {
   const [stageMode, setStageMode] = useState<StageMode>('portal');
   const [portalInitialApproach, setPortalInitialApproach] = useState(0);
-  const [worldlinesInitialStation, setWorldlinesInitialStation] = useState(0);
-  const [artworkId, setArtworkId] = useState<PortalArtworkId>('mps');
+  const [artworkId, setArtworkId] = useState<PortalArtworkId>('aer');
   const [isCharged, setIsCharged] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -60,17 +40,17 @@ export const App: React.FC = () => {
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [isChronicleOpen, setIsChronicleOpen] = useState(false);
   const [qrState, setQrState] = useState<{ title: string; imgSrc: string } | null>(null);
 
-  const chronicleReturnDestRef = useRef<'worldlines' | 'portal'>('worldlines');
   const entryTimerRef = useRef<number | null>(null);
   const returnTimerRef = useRef<number | null>(null);
-  const chronicleTimerRef = useRef<number | null>(null);
   const autoExtendTimerRef = useRef<number | null>(null);
   const surgeTimerRef = useRef<number | null>(null);
   const jumpSeqRef = useRef(0);
   const lastWarpStationRef = useRef<number | null>(null);
 
+  // Fullscreen spatial canvas app: keep body overflow locked cleanly
   useEffect(() => {
     document.body.style.overflow = 'hidden';
     return () => {
@@ -86,10 +66,6 @@ export const App: React.FC = () => {
     if (returnTimerRef.current) {
       window.clearTimeout(returnTimerRef.current);
       returnTimerRef.current = null;
-    }
-    if (chronicleTimerRef.current) {
-      window.clearTimeout(chronicleTimerRef.current);
-      chronicleTimerRef.current = null;
     }
     if (autoExtendTimerRef.current) {
       window.clearTimeout(autoExtendTimerRef.current);
@@ -110,12 +86,17 @@ export const App: React.FC = () => {
     setJumpCommand({ stationIndex: clamped, seq: jumpSeqRef.current });
   }, []);
 
+  /**
+   * 零闪断双层同步穿入时空渡桥：
+   * - warping-in (1150ms): Worldline3DStage 立即在底层挂载并缓缓推近原点星点；
+   *   PortalGatewayStage 顶层 GPU 径向动态模糊 + 液态金青次元光圈从门心敞开直通 3D 星空；
+   * - 1150ms 后光圈已 100% 透明，静默卸除门层并自然升起底部辉光管，随即由原点延申至首站！
+   */
   const handleEnterWorldlines = useCallback(
     (initialTarget = 1) => {
       if (stageMode !== 'portal') return;
       clearTransitionTimers();
       setIsSettingsOpen(false);
-      setWorldlinesInitialStation(0);
       setJumpCommand(null);
       setTelemetry(ORIGIN_TELEMETRY);
 
@@ -138,6 +119,12 @@ export const App: React.FC = () => {
     [clearTransitionTimers, isCharged, stageMode, triggerJump]
   );
 
+  /**
+   * 零闪断双层同步丝滑退回时空渡桥：
+   * - warping-out (1220ms): Worldline3DStage 留在底层丝滑倒飞并收拢辉光管；
+   *   PortalGatewayStage 顶层携同步缓存的 2K 油画纹理从 100% 透明起步，液态次元光圈从外缘柔合闭幕
+   *   并自然减速落定在渡桥门前（上滑可继续后退至远景）。
+   */
   const handleReturnToPortal = useCallback(() => {
     if (stageMode !== 'worldlines') return;
     clearTransitionTimers();
@@ -160,66 +147,6 @@ export const App: React.FC = () => {
     }, 1220);
   }, [clearTransitionTimers, isCharged, stageMode]);
 
-  /**
-   * 抵达世界线最终段（EX-04 之后的终末星核）→ 丝滑进入独立「鹏洛客编年史」页面
-   */
-  const handleEnterChronicleFromTerminus = useCallback(() => {
-    if (stageMode !== 'worldlines') return;
-    clearTransitionTimers();
-    chronicleReturnDestRef.current = 'worldlines';
-    setIsSettingsOpen(false);
-    setIsPaletteOpen(false);
-
-    if (!isCharged) {
-      setStageMode('chronicle');
-      return;
-    }
-
-    setStageMode('entering-chronicle');
-    chronicleTimerRef.current = window.setTimeout(() => {
-      setStageMode('chronicle');
-    }, 480);
-  }, [clearTransitionTimers, isCharged, stageMode]);
-
-  /**
-   * 通过设置菜单 / Ctrl+K 直接进入独立「鹏洛客编年史」页面
-   */
-  const handleOpenChronicleDirect = useCallback(() => {
-    if (stageMode === 'chronicle' || stageMode === 'entering-chronicle') return;
-    clearTransitionTimers();
-    chronicleReturnDestRef.current = stageMode === 'portal' ? 'portal' : 'worldlines';
-    setIsSettingsOpen(false);
-    setIsPaletteOpen(false);
-    setStageMode('chronicle');
-  }, [clearTransitionTimers, stageMode]);
-
-  /**
-   * 从独立编年史页面丝滑返回世界线末端（EX-04）或时空渡桥
-   */
-  const handleReturnFromChronicle = useCallback(() => {
-    if (stageMode !== 'chronicle') return;
-    clearTransitionTimers();
-    setIsSettingsOpen(false);
-    setIsPaletteOpen(false);
-    const dest = chronicleReturnDestRef.current;
-
-    if (dest === 'worldlines') {
-      setWorldlinesInitialStation(PORTALS.length);
-      setJumpCommand(null);
-      setTelemetry(TERMINUS_RETURN_TELEMETRY);
-    }
-
-    if (!isCharged) {
-      setStageMode(dest);
-      return;
-    }
-
-    setStageMode('leaving-chronicle');
-    chronicleTimerRef.current = window.setTimeout(() => {
-      setStageMode(dest);
-    }, 460);
-  }, [clearTransitionTimers, isCharged, stageMode]);
-
   const handleFlyToStation = useCallback(
     (stationNum: number) => {
       const clamped = Math.max(0, Math.min(PORTALS.length, stationNum));
@@ -227,18 +154,11 @@ export const App: React.FC = () => {
         triggerJump(clamped);
         return;
       }
-      if (stageMode === 'chronicle') {
-        clearTransitionTimers();
-        setWorldlinesInitialStation(clamped);
-        setJumpCommand(null);
-        setStageMode('worldlines');
-        return;
-      }
       if (stageMode === 'portal') {
         handleEnterWorldlines(clamped || 1);
       }
     },
-    [clearTransitionTimers, handleEnterWorldlines, stageMode, triggerJump]
+    [handleEnterWorldlines, stageMode, triggerJump]
   );
 
   const handleActivateRandomWarp = useCallback(() => {
@@ -254,14 +174,6 @@ export const App: React.FC = () => {
     const chosen = pool[Math.floor(Math.random() * pool.length)] ?? 1;
     lastWarpStationRef.current = chosen;
 
-    if (stageMode === 'chronicle') {
-      clearTransitionTimers();
-      setWorldlinesInitialStation(chosen);
-      setJumpCommand(null);
-      setStageMode('worldlines');
-      return;
-    }
-
     if (stageMode !== 'worldlines') {
       if (stageMode === 'portal') handleEnterWorldlines(chosen);
       return;
@@ -273,7 +185,7 @@ export const App: React.FC = () => {
     surgeTimerRef.current = window.setTimeout(() => {
       setIsSurging(false);
     }, 1150);
-  }, [clearTransitionTimers, handleEnterWorldlines, stageMode, triggerJump]);
+  }, [handleEnterWorldlines, stageMode, triggerJump]);
 
   // Global keyboard shortcuts: Ctrl+K / Cmd+K / '/' opens Search Library
   useEffect(() => {
@@ -287,8 +199,9 @@ export const App: React.FC = () => {
 
       if (
         event.key === '/' &&
-        (stageMode === 'worldlines' || stageMode === 'chronicle') &&
+        stageMode === 'worldlines' &&
         !isPaletteOpen &&
+        !isChronicleOpen &&
         !qrState &&
         document.activeElement?.tagName !== 'INPUT'
       ) {
@@ -300,25 +213,14 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stageMode, isPaletteOpen, qrState]);
+  }, [stageMode, isPaletteOpen, isChronicleOpen, qrState]);
 
-  const isUiBlocked = isSettingsOpen || isPaletteOpen || Boolean(qrState);
+  const isUiBlocked = isSettingsOpen || isPaletteOpen || isChronicleOpen || Boolean(qrState);
   const showPortalStage =
-    stageMode === 'portal' ||
-    stageMode === 'warping-in' ||
-    stageMode === 'warping-out' ||
-    (stageMode === 'leaving-chronicle' && chronicleReturnDestRef.current === 'portal');
+    stageMode === 'portal' || stageMode === 'warping-in' || stageMode === 'warping-out';
   const showWorldlinesStage =
-    stageMode === 'warping-in' ||
-    stageMode === 'worldlines' ||
-    stageMode === 'warping-out' ||
-    stageMode === 'entering-chronicle' ||
-    (stageMode === 'leaving-chronicle' && chronicleReturnDestRef.current === 'worldlines');
-  const showNixieMeter =
-    stageMode === 'worldlines' ||
-    stageMode === 'warping-out' ||
-    stageMode === 'entering-chronicle';
-  const showChroniclePage = stageMode === 'chronicle' || stageMode === 'leaving-chronicle';
+    stageMode === 'warping-in' || stageMode === 'worldlines' || stageMode === 'warping-out';
+  const showNixieMeter = stageMode === 'worldlines' || stageMode === 'warping-out';
 
   return (
     <div id="top" className="page-shell">
@@ -328,23 +230,20 @@ export const App: React.FC = () => {
       {showWorldlinesStage && (
         <div className="worldlines-shell">
           <Worldline3DStage
-            initialStationIndex={worldlinesInitialStation}
             jumpCommand={jumpCommand}
             isCharged={isCharged}
             isSurging={isSurging}
             isEntering={stageMode === 'warping-in'}
             isReturning={stageMode === 'warping-out'}
-            isEnteringChronicle={stageMode === 'entering-chronicle'}
             isUiBlocked={isUiBlocked}
             onTelemetryChange={setTelemetry}
             onReturnToPortal={handleReturnToPortal}
-            onEnterChronicle={handleEnterChronicleFromTerminus}
           />
 
           {showNixieMeter && (
             <FloatingDivergenceBar
               telemetry={telemetry}
-              isReturning={stageMode === 'warping-out' || stageMode === 'entering-chronicle'}
+              isReturning={stageMode === 'warping-out'}
               isCharged={isCharged}
               isSurging={isSurging}
             />
@@ -352,7 +251,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Layer B (Overlay): Pure 2K Living MTG Oil-Painting Portal */}
+      {/* Layer B (Overlay): Pure 2K Living MTG Oil-Painting Portal with Far-Vista Approach & Dimensional Aperture */}
       {showPortalStage && (
         <PortalGatewayStage
           artworkId={artworkId}
@@ -365,23 +264,10 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Layer C (Worldline Terminus): Dedicated Full-Screen Planeswalker Chronicle Page */}
-      {showChroniclePage && (
-        <ChroniclePage
-          isLeaving={stageMode === 'leaving-chronicle'}
-          returnLabel={
-            chronicleReturnDestRef.current === 'portal' ? '返回时空渡桥' : '返回世界线末端'
-          }
-          isUiBlocked={isUiBlocked}
-          onReturn={handleReturnFromChronicle}
-          onOpenQr={(title, imgSrc) => setQrState({ title, imgSrc })}
-        />
-      )}
-
       {/* Persistent Bottom-Right Icon-Only Floating Settings Control */}
       <FloatingSettingsButton
         isOpen={isSettingsOpen}
-        inWorldlines={stageMode === 'worldlines' || stageMode === 'chronicle'}
+        inWorldlines={stageMode === 'worldlines'}
         artworkId={artworkId}
         isCharged={isCharged}
         onToggleOpen={() => setIsSettingsOpen((prev) => !prev)}
@@ -390,26 +276,29 @@ export const App: React.FC = () => {
         onToggleCharged={() => setIsCharged((prev) => !prev)}
         onToggleScene={() => {
           if (stageMode === 'worldlines') handleReturnToPortal();
-          else if (stageMode === 'chronicle') {
-            chronicleReturnDestRef.current = 'portal';
-            handleReturnFromChronicle();
-          } else if (stageMode === 'portal') handleEnterWorldlines(1);
+          else if (stageMode === 'portal') handleEnterWorldlines(1);
         }}
         onOpenSearch={() => setIsPaletteOpen(true)}
         onActivateRandomWarp={handleActivateRandomWarp}
-        onOpenChronicle={handleOpenChronicleDirect}
+        onOpenChronicle={() => setIsChronicleOpen(true)}
         onOpenQr={(title, imgSrc) => setQrState({ title, imgSrc })}
       />
 
-      {/* Modals */}
+      {/* Modals & Side Drawer */}
       <CommandPalette
         isOpen={isPaletteOpen}
         isCharged={isCharged}
         onClose={() => setIsPaletteOpen(false)}
         onActivateBridge={handleActivateRandomWarp}
         onToggleCharged={() => setIsCharged((prev) => !prev)}
-        onOpenChronicle={handleOpenChronicleDirect}
+        onOpenChronicle={() => setIsChronicleOpen(true)}
         onFocusStation={handleFlyToStation}
+      />
+
+      <ChronicleDrawer
+        isOpen={isChronicleOpen}
+        onClose={() => setIsChronicleOpen(false)}
+        onOpenQr={(title, imgSrc) => setQrState({ title, imgSrc })}
       />
 
       {qrState && (
