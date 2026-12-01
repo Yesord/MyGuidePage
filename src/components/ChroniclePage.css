@@ -1,0 +1,573 @@
+/* ==================== FULL-SCREEN PLANESWALKER CHRONICLE TERMINUS PAGE ==================== */
+.chronicle-page {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #05060f;
+  animation: chroniclePageEnter 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    opacity 0.48s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.48s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes chroniclePageEnter {
+  from {
+    opacity: 0;
+    transform: scale(1.035);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
+.chronicle-page--leaving {
+  opacity: 0;
+  transform: scale(0.975);
+  pointer-events: none;
+}
+
+/* Soft full-bleed atmospheric Planeswalker backdrop */
+.chronicle-bg-art {
+  position: absolute;
+  inset: -24px;
+  z-index: 0;
+  background-size: cover;
+  background-position: 28% 22%;
+  opacity: 0.22;
+  filter: blur(16px) saturate(1.15);
+  transform: scale(1.06);
+  pointer-events: none;
+}
+
+.chronicle-bg-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 68% 60% at 24% 32%, rgba(103, 232, 255, 0.1) 0%, transparent 62%),
+    radial-gradient(ellipse 62% 58% at 78% 72%, rgba(244, 205, 136, 0.08) 0%, transparent 65%),
+    linear-gradient(180deg, rgba(5, 6, 15, 0.72) 0%, rgba(6, 7, 17, 0.88) 54%, rgba(4, 5, 12, 0.96) 100%);
+}
+
+/* ==================== TOP BAR ==================== */
+.chronicle-topbar {
+  position: relative;
+  z-index: 4;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px clamp(20px, 4vw, 48px) 12px;
+}
+
+.chronicle-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-primary);
+  background: rgba(14, 15, 30, 0.72);
+  border: 1px solid rgba(221, 150, 82, 0.34);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: border-color 0.22s ease, color 0.22s ease, background 0.22s ease;
+}
+
+.chronicle-back-btn:hover {
+  border-color: var(--aether-cyan);
+  color: var(--gold-pale);
+  background: rgba(20, 22, 44, 0.88);
+}
+
+.chronicle-terminus-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.2em;
+  color: rgba(244, 205, 136, 0.68);
+}
+
+/* ==================== MAIN EDITORIAL SCROLL AREA ==================== */
+.chronicle-page-scroll {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px clamp(20px, 4.5vw, 56px) 64px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(221, 150, 82, 0.28) transparent;
+}
+
+.chronicle-layout {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(320px, 440px) minmax(0, 1fr);
+  gap: clamp(28px, 4.5vw, 60px);
+  align-items: start;
+}
+
+/* ==================== LEFT COLUMN: PLANESWALKER ART + DOSSIER ==================== */
+.chronicle-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.planeswalker-frame {
+  position: relative;
+  margin: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #0a0b16;
+  border: 1px solid rgba(221, 150, 82, 0.36);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.72),
+    0 0 36px rgba(103, 232, 255, 0.12);
+}
+
+.planeswalker-image-wrap {
+  position: relative;
+  aspect-ratio: 16 / 10.2;
+  overflow: hidden;
+}
+
+.planeswalker-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  display: block;
+  transform: translate3d(var(--pw-px, 0px), var(--pw-py, 0px), 0) scale(1.06);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.planeswalker-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(6, 8, 18, 0.08) 0%, transparent 45%, rgba(6, 8, 18, 0.88) 100%),
+    radial-gradient(ellipse 70% 55% at 50% 45%, transparent 52%, rgba(4, 6, 14, 0.42) 100%);
+}
+
+/* Delicate Kaladesh corner filigree ticks */
+.planeswalker-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  border-color: rgba(244, 205, 136, 0.56);
+  border-style: solid;
+  border-width: 0;
+}
+
+.planeswalker-corner--tl {
+  top: 9px;
+  left: 9px;
+  border-top-width: 1px;
+  border-left-width: 1px;
+}
+
+.planeswalker-corner--tr {
+  top: 9px;
+  right: 9px;
+  border-top-width: 1px;
+  border-right-width: 1px;
+}
+
+.planeswalker-corner--bl {
+  bottom: 42px;
+  left: 9px;
+  border-bottom-width: 1px;
+  border-left-width: 1px;
+}
+
+.planeswalker-corner--br {
+  bottom: 42px;
+  right: 9px;
+  border-bottom-width: 1px;
+  border-right-width: 1px;
+}
+
+.planeswalker-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 15px;
+  background: linear-gradient(90deg, rgba(14, 15, 29, 0.96) 0%, rgba(18, 14, 28, 0.96) 100%);
+  border-top: 1px solid rgba(221, 150, 82, 0.22);
+}
+
+.planeswalker-spark-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--aether-cyan);
+}
+
+.planeswalker-art-name {
+  font-size: 11.5px;
+  color: rgba(244, 224, 188, 0.8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Personal Dossier Plaque */
+.chronicle-dossier {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(16, 15, 31, 0.84) 0%, rgba(9, 10, 21, 0.92) 100%);
+  border: 1px solid rgba(221, 150, 82, 0.28);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+}
+
+.dossier-head {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.dossier-avatar-ring {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  padding: 2.5px;
+  background: linear-gradient(135deg, var(--gold-pale), var(--copper-mid), var(--aether-cyan));
+  box-shadow: 0 0 22px rgba(103, 232, 255, 0.2);
+}
+
+.dossier-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: #0c0c18;
+}
+
+.dossier-id h1 {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--gold-pale);
+  line-height: 1.15;
+}
+
+.dossier-alias {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--aether-cyan);
+  letter-spacing: 0.06em;
+}
+
+.dossier-meta {
+  margin-top: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.dossier-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dossier-motto {
+  font-size: 13px;
+  line-height: 1.7;
+  color: rgba(224, 232, 246, 0.84);
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.028);
+  border-left: 2px solid rgba(221, 150, 82, 0.72);
+}
+
+.dossier-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.dossier-tag {
+  font-size: 12px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  color: var(--ink-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(221, 150, 82, 0.2);
+}
+
+.dossier-tag--featured {
+  color: var(--gold-pale);
+  background: linear-gradient(135deg, rgba(184, 106, 52, 0.28), rgba(103, 232, 255, 0.16));
+  border-color: rgba(244, 205, 136, 0.56);
+  box-shadow: 0 0 12px rgba(103, 232, 255, 0.14);
+}
+
+.dossier-contacts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dossier-contact-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--ink-primary);
+  background: rgba(16, 17, 34, 0.8);
+  border: 1px solid rgba(221, 150, 82, 0.24);
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.dossier-contact-link:hover {
+  border-color: var(--aether-cyan);
+  color: var(--gold-pale);
+  background: rgba(26, 24, 48, 0.94);
+  transform: translateY(-1px);
+}
+
+/* ==================== RIGHT COLUMN: PLANAR CHRONICLE LEDGER ==================== */
+.chronicle-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 26px clamp(20px, 3vw, 34px);
+  border-radius: 20px;
+  background: linear-gradient(168deg, rgba(14, 14, 28, 0.78) 0%, rgba(8, 9, 19, 0.88) 100%);
+  border: 1px solid rgba(221, 150, 82, 0.24);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+}
+
+.chronicle-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid rgba(221, 150, 82, 0.2);
+}
+
+.chronicle-kicker {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.22em;
+  color: var(--aether-cyan);
+}
+
+.chronicle-heading {
+  font-family: 'Noto Serif SC', Georgia, serif;
+  font-size: clamp(24px, 2.8vw, 30px);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--gold-pale);
+}
+
+.chronicle-lead {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.chronicle-ledger {
+  list-style: none;
+  position: relative;
+  padding-left: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.chronicle-ledger::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 6px;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    var(--aether-cyan) 0%,
+    rgba(244, 205, 136, 0.6) 35%,
+    rgba(221, 150, 82, 0.14) 100%
+  );
+}
+
+.ledger-entry {
+  position: relative;
+  animation: ledgerReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(0.12s + var(--entry-idx, 0) * 0.045s);
+}
+
+@keyframes ledgerReveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ledger-node {
+  position: absolute;
+  left: -24px;
+  top: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #141326;
+  border: 1.5px solid rgba(221, 150, 82, 0.72);
+}
+
+.ledger-entry--highlight .ledger-node {
+  background: var(--aether-cyan);
+  border-color: var(--gold-pale);
+  box-shadow: 0 0 12px rgba(103, 232, 255, 0.85);
+}
+
+.ledger-entry--latest .ledger-node {
+  width: 11px;
+  height: 11px;
+  left: -25px;
+  top: 5px;
+  background: #ffffff;
+  border-color: var(--aether-cyan);
+  box-shadow:
+    0 0 12px var(--aether-cyan),
+    0 0 24px rgba(244, 205, 136, 0.75);
+}
+
+.ledger-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  transition: background 0.2s ease;
+}
+
+.ledger-entry--latest .ledger-body {
+  padding: 10px 14px;
+  background: linear-gradient(90deg, rgba(103, 232, 255, 0.1) 0%, rgba(244, 205, 136, 0.06) 100%);
+  border: 1px solid rgba(103, 232, 255, 0.26);
+}
+
+.ledger-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ledger-date {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: var(--gold-specular);
+}
+
+.ledger-latest-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #06101b;
+  background: linear-gradient(135deg, var(--aether-cyan), var(--gold-pale));
+  font-weight: 600;
+}
+
+.ledger-event {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-primary);
+}
+
+.ledger-entry--latest .ledger-event {
+  font-size: 15px;
+  font-weight: 500;
+  color: #fff8eb;
+}
+
+.chronicle-footer {
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(221, 150, 82, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.chronicle-scroll-tip {
+  color: rgba(188, 202, 228, 0.56);
+  letter-spacing: 0.08em;
+}
+
+.chronicle-icp {
+  font-family: var(--font-mono);
+  color: rgba(221, 150, 82, 0.72);
+  transition: color 0.2s ease;
+}
+
+.chronicle-icp:hover {
+  color: var(--gold-pale);
+}
+
+@media (max-width: 900px) {
+  .chronicle-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .chronicle-terminus-badge {
+    display: none;
+  }
+
+  .dossier-contacts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

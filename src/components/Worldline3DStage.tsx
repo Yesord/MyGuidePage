@@ -24,18 +24,24 @@ export interface WorldlineTelemetry {
 }
 
 interface Worldline3DStageProps {
+  initialStationIndex?: number;
   jumpCommand: { stationIndex: number; seq: number } | null;
   isCharged: boolean;
   isSurging: boolean;
   isEntering: boolean;
   isReturning: boolean;
+  isEnteringChronicle: boolean;
   isUiBlocked: boolean;
   onTelemetryChange: (telemetry: WorldlineTelemetry) => void;
   onReturnToPortal: () => void;
+  onEnterChronicle: () => void;
 }
 
 const STATION_SPACING = 360;
-const MAX_WORLD_Z = PORTALS.length * STATION_SPACING;
+/** 世界线末端「鹏洛客编年史」终末星核索引（紧接最终站 EX-04 之后） */
+const TERMINUS_STATION_INDEX = PORTALS.length + 1;
+const TERMINUS_Z = TERMINUS_STATION_INDEX * STATION_SPACING;
+const MAX_WORLD_Z = TERMINUS_Z;
 /** 近站磁吸阈值：停在距离某站点（或原点）±95 单位内自动柔和吸附，超出则自由停驻中途 */
 const SNAP_THRESHOLD = 95;
 /** 站点卡片从光点展开与实景背景连续显隐的 3D 感应半径 */
@@ -371,15 +377,22 @@ function drawOpticalStarFlare(
 }
 
 export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
+  initialStationIndex = 0,
   jumpCommand,
   isCharged,
   isSurging,
   isEntering,
   isReturning,
+  isEnteringChronicle,
   isUiBlocked,
   onTelemetryChange,
   onReturnToPortal,
+  onEnterChronicle,
 }) => {
+  const initStation = Math.max(0, Math.min(PORTALS.length, initialStationIndex));
+  const initZ = initStation * STATION_SPACING;
+  const initSpine = getSpinePoint(initZ);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdropLayerRef = useRef<HTMLDivElement | null>(null);
   const cardWrapRef = useRef<HTMLDivElement | null>(null);
@@ -388,11 +401,15 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   const isScrubbingRef = useRef(false);
 
   const pointerRef = useRef({ x: 0, y: 0 });
-  const targetZRef = useRef(0);
-  const extendedZRef = useRef(0);
+  const targetZRef = useRef(initZ);
+  const extendedZRef = useRef(initZ);
   const smoothVelRef = useRef(0);
   const camRollRef = useRef(0);
-  const camPosRef = useRef({ x: 0, y: 40, z: -CAMERA_OFFSET_Z });
+  const camPosRef = useRef({
+    x: initSpine.x * 0.6,
+    y: initSpine.y * 0.4 - 22,
+    z: initZ - CAMERA_OFFSET_Z,
+  });
   const dynamicFovRef = useRef(BASE_FOV);
   const shockwavesRef = useRef<Shockwave[]>([]);
   const waterRippleRef = useRef<StationWaterRipple | null>(null);
@@ -400,11 +417,13 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   const originArrivedAtRef = useRef(performance.now());
   const enterProgressRef = useRef(isEntering ? 0 : 1);
   const returnProgressRef = useRef(0);
+  const chronicleProgressRef = useRef(0);
+  const terminusTriggeredRef = useRef(false);
 
   const lastShockStationRef = useRef(0);
   const lastDisplayedStationRef = useRef<number | null>(null);
   const lastTelemetrySigRef = useRef('');
-  const lastFieldRef = useRef<WorldlineField>('origin');
+  const lastFieldRef = useRef<WorldlineField>(getFieldByZ(initZ));
   const fieldShiftWaveRef = useRef(0);
   const fieldShiftColorRef = useRef('#ff9a3c');
   const lastSettledRef = useRef(true);
@@ -416,6 +435,12 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     y: number;
     visible: boolean;
   } | null>(null);
+  const [terminusBeacon, setTerminusBeacon] = useState<{
+    x: number;
+    y: number;
+    scale: number;
+    opacity: number;
+  } | null>(null);
   const [launchFlashColor, setLaunchFlashColor] = useState<string | null>(null);
   const [fieldShiftPulse, setFieldShiftPulse] = useState(false);
   const fieldShiftTimerRef = useRef<number | null>(null);
@@ -425,9 +450,11 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     isSurging,
     isEntering,
     isReturning,
+    isEnteringChronicle,
     isUiBlocked,
     onTelemetryChange,
     onReturnToPortal,
+    onEnterChronicle,
   });
   useEffect(() => {
     liveRef.current = {
@@ -435,11 +462,23 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       isSurging,
       isEntering,
       isReturning,
+      isEnteringChronicle,
       isUiBlocked,
       onTelemetryChange,
       onReturnToPortal,
+      onEnterChronicle,
     };
-  }, [isCharged, isSurging, isEntering, isReturning, isUiBlocked, onTelemetryChange, onReturnToPortal]);
+  }, [
+    isCharged,
+    isSurging,
+    isEntering,
+    isReturning,
+    isEnteringChronicle,
+    isUiBlocked,
+    onTelemetryChange,
+    onReturnToPortal,
+    onEnterChronicle,
+  ]);
 
   // Preload station backdrops quietly
   useEffect(() => {
@@ -502,17 +541,44 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     return () => window.cancelAnimationFrame(raf);
   }, [isReturning]);
 
+  // Animate Planeswalker Terminus spark convergence when entering Chronicle page at the end of Worldline (480ms)
+  useEffect(() => {
+    if (!isEnteringChronicle) {
+      chronicleProgressRef.current = 0;
+      return;
+    }
+    let raf = 0;
+    const start = performance.now();
+    const duration = 480;
+    const step = (now: number) => {
+      const raw = Math.min(1, (now - start) / duration);
+      chronicleProgressRef.current = raw * raw * (3 - 2 * raw);
+      if (raw < 1) raf = window.requestAnimationFrame(step);
+    };
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
+  }, [isEnteringChronicle]);
+
   // Proximity Magnetic Snap scheduler:
-  // After scrolling settles for 210ms, snap ONLY if within ±SNAP_THRESHOLD of a station/origin;
+  // After scrolling settles for 210ms, snap ONLY if within ±SNAP_THRESHOLD of a station/origin/terminus;
   // otherwise remain peacefully stopped midway in 3D space!
   const scheduleProximitySnap = () => {
     if (snapTimerRef.current) window.clearTimeout(snapTimerRef.current);
     snapTimerRef.current = window.setTimeout(() => {
       snapTimerRef.current = null;
-      if (isScrubbingRef.current || liveRef.current.isReturning) return;
+      if (
+        isScrubbingRef.current ||
+        liveRef.current.isReturning ||
+        liveRef.current.isEnteringChronicle
+      ) {
+        return;
+      }
 
       const curZ = targetZRef.current;
-      const nearestIdx = Math.max(0, Math.min(PORTALS.length, Math.round(curZ / STATION_SPACING)));
+      const nearestIdx = Math.max(
+        0,
+        Math.min(TERMINUS_STATION_INDEX, Math.round(curZ / STATION_SPACING))
+      );
       const nearestZ = nearestIdx * STATION_SPACING;
       const dist = Math.abs(curZ - nearestZ);
 
@@ -531,7 +597,12 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     let lastTouchY = 0;
 
     const onWheel = (event: WheelEvent) => {
-      if (liveRef.current.isUiBlocked || liveRef.current.isReturning || liveRef.current.isEntering) {
+      if (
+        liveRef.current.isUiBlocked ||
+        liveRef.current.isReturning ||
+        liveRef.current.isEntering ||
+        liveRef.current.isEnteringChronicle
+      ) {
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -567,7 +638,12 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (liveRef.current.isUiBlocked || liveRef.current.isReturning || liveRef.current.isEntering) {
+      if (
+        liveRef.current.isUiBlocked ||
+        liveRef.current.isReturning ||
+        liveRef.current.isEntering ||
+        liveRef.current.isEnteringChronicle
+      ) {
         return;
       }
       const tag = (document.activeElement?.tagName ?? '').toLowerCase();
@@ -576,7 +652,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const curStation = Math.round(targetZRef.current / STATION_SPACING);
       if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'PageDown') {
         event.preventDefault();
-        const nextIdx = Math.min(PORTALS.length, curStation + 1);
+        const nextIdx = Math.min(TERMINUS_STATION_INDEX, curStation + 1);
         targetZRef.current = nextIdx * STATION_SPACING;
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.key === 'PageUp') {
         event.preventDefault();
@@ -601,6 +677,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         liveRef.current.isUiBlocked ||
         liveRef.current.isReturning ||
         liveRef.current.isEntering ||
+        liveRef.current.isEnteringChronicle ||
         !event.touches[0]
       ) {
         return;
@@ -760,17 +837,19 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         isSurging: surging,
         isEntering: entering,
         isReturning: returning,
+        isEnteringChronicle: enteringChronicle,
       } = liveRef.current;
       const enterP = enterProgressRef.current;
       const retP = returnProgressRef.current;
+      const chronP = chronicleProgressRef.current;
       const enterBell = entering ? Math.sin(enterP * Math.PI) : 0;
       const retBell = returning ? Math.sin(retP * Math.PI) : 0;
-      time += charged ? (surging || returning ? 0.042 : 0.017) : 0.002;
+      time += charged ? (surging || returning || enteringChronicle ? 0.042 : 0.017) : 0.002;
 
-      const desiredZ = returning ? 0 : targetZRef.current;
+      const desiredZ = returning ? 0 : enteringChronicle ? TERMINUS_Z : targetZRef.current;
       const prevExtZ = extendedZRef.current;
       const diffZ = desiredZ - prevExtZ;
-      const lerpRate = charged ? (surging || returning ? 0.12 : 0.078) : 0.22;
+      const lerpRate = charged ? (surging || returning || enteringChronicle ? 0.12 : 0.078) : 0.22;
 
       if (Math.abs(diffZ) < 0.8) {
         extendedZRef.current = desiredZ;
@@ -781,7 +860,22 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const extZ = extendedZRef.current;
       const signedVel = extZ - prevExtZ;
       const instVelocity = Math.abs(signedVel);
-      const warpFactor = Math.min(1, instVelocity / 30 + retP * 0.9);
+      const warpFactor = Math.min(1, instVelocity / 30 + retP * 0.9 + chronP * 0.85);
+
+      // Automatically enter the dedicated Planeswalker Chronicle page upon reaching the Worldline Terminus!
+      if (
+        !returning &&
+        !entering &&
+        !enteringChronicle &&
+        !terminusTriggeredRef.current &&
+        targetZRef.current >= TERMINUS_Z - 32 &&
+        extZ >= TERMINUS_Z - 48
+      ) {
+        terminusTriggeredRef.current = true;
+        liveRef.current.onEnterChronicle();
+      } else if (extZ < TERMINUS_Z - 140) {
+        terminusTriggeredRef.current = false;
+      }
 
       // Detect Major Worldline Attractor Field Breach (origin <-> alpha <-> beta <-> gamma)
       const currentField = getFieldByZ(extZ);
@@ -815,7 +909,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       camRollRef.current += (desiredRoll - camRollRef.current) * 0.1;
 
       const desiredFov =
-        BASE_FOV + warpFactor * 92 + retBell * 96 + enterBell * 72 + shiftWave * 58;
+        BASE_FOV + warpFactor * 92 + retBell * 96 + enterBell * 72 + chronP * 130 + shiftWave * 58;
       dynamicFovRef.current += (desiredFov - dynamicFovRef.current) * 0.1;
 
       // Compute continuous station proximity presence (drives optical star-point unfold & backdrop fade!)
@@ -823,12 +917,13 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const closestStation = Math.max(1, Math.min(PORTALS.length, Math.round(continuousIdx)));
       const stationSignedDelta = extZ - closestStation * STATION_SPACING;
       const absStationDist = Math.abs(stationSignedDelta);
-      const rawProx = returning
-        ? 0
-        : Math.min(
-            1,
-            Math.max(0, (CARD_REVEAL_RADIUS - absStationDist) / (CARD_REVEAL_RADIUS - 20))
-          );
+      const rawProx =
+        returning || enteringChronicle
+          ? 0
+          : Math.min(
+              1,
+              Math.max(0, (CARD_REVEAL_RADIUS - absStationDist) / (CARD_REVEAL_RADIUS - 20))
+            );
       // Cubic smoothstep for silky unfolding straight out of the glowing 3D star-point
       const cardPresence = rawProx * rawProx * (3 - 2 * rawProx);
 
@@ -854,12 +949,13 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         scrollThumbRef.current.style.setProperty('--scroll-ratio', ratio.toFixed(4));
       }
 
-      // Camera glides behind wavefront — smoothly dollies in during portal arrival, and retreats seamlessly on return!
+      // Camera glides behind wavefront — smoothly dollies in during portal arrival, retreats on return, and dives into Terminus Spark!
       const lookPoint = getSpinePoint(extZ);
       const enterPullback = entering ? (1 - enterP) * 165 : 0;
-      const desiredCamX = lookPoint.x * 0.6 + pointerRef.current.x * 42 * (1 - retP);
-      const desiredCamY = lookPoint.y * 0.4 - 22 + pointerRef.current.y * 24 * (1 - retP);
-      const desiredCamZ = extZ - CAMERA_OFFSET_Z * (1 - retP * 0.68) - enterPullback;
+      const desiredCamX = lookPoint.x * 0.6 + pointerRef.current.x * 42 * (1 - retP) * (1 - chronP);
+      const desiredCamY = lookPoint.y * 0.4 - 22 + pointerRef.current.y * 24 * (1 - retP) * (1 - chronP);
+      const desiredCamZ =
+        extZ - CAMERA_OFFSET_Z * (1 - retP * 0.68 - chronP * 0.72) - enterPullback;
 
       camPosRef.current.x += (desiredCamX - camPosRef.current.x) * 0.075;
       camPosRef.current.y += (desiredCamY - camPosRef.current.y) * 0.075;
@@ -1446,6 +1542,74 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         }
       }
 
+      // ==================== 5.5 PLANESWALKER CHRONICLE TERMINUS STAR-POINT (END OF WORLDLINE) ====================
+      let nextTerminusBeacon: { x: number; y: number; scale: number; opacity: number } | null = null;
+      const termSpine = getSpinePoint(TERMINUS_Z);
+      const termPt = project(termSpine.x, termSpine.y - 18, TERMINUS_Z);
+      if (termPt && termPt.dz < 2250 && !returning) {
+        const termDepth =
+          Math.min(1, (2250 - termPt.dz) / 840) * Math.min(1, (termPt.dz - 26) / 90);
+        const termProx = Math.max(0, 1 - Math.abs(extZ - TERMINUS_Z) / 360);
+        const termPulse = 0.86 + 0.14 * Math.sin(time * 2.4);
+        const termR = Math.max(
+          7,
+          (9.5 + termProx * 12 + chronP * 26) * termPt.scale * termPulse
+        );
+
+        // Delicate rotating golden Planeswalker sanctuary ring around the Terminus Star-Point
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.shadowBlur = 0;
+        const haloR = termR * (1.85 + chronP * 1.4);
+        ctx.strokeStyle = hexToRgba('#f5cc84', termDepth * (0.34 + termProx * 0.4));
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.arc(termPt.x, termPt.y, haloR, time * 0.5, time * 0.5 + Math.PI * 1.45);
+        ctx.stroke();
+
+        ctx.strokeStyle = hexToRgba('#67e8ff', termDepth * (0.28 + termProx * 0.36));
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.arc(termPt.x, termPt.y, haloR * 1.28, -time * 0.35, -time * 0.35 + Math.PI * 1.25);
+        ctx.stroke();
+        ctx.restore();
+
+        drawOpticalStarFlare(
+          ctx,
+          termPt.x,
+          termPt.y,
+          termR,
+          '#f5cc84',
+          termDepth * (0.68 + termProx * 0.32),
+          1.15 + termProx * 0.4 + chronP * 0.8
+        );
+        drawOpticalStarFlare(
+          ctx,
+          termPt.x,
+          termPt.y,
+          termR * 0.58,
+          '#67e8ff',
+          termDepth * (0.72 + termProx * 0.28),
+          0.95 + chronP * 0.5
+        );
+
+        if (
+          !enteringChronicle &&
+          termPt.dz < 1950 &&
+          termPt.x > 48 &&
+          termPt.x < width - 48 &&
+          termPt.y > 48 &&
+          termPt.y < height - 115
+        ) {
+          nextTerminusBeacon = {
+            x: termPt.x,
+            y: termPt.y,
+            scale: Math.max(0.72, Math.min(1.12, termPt.scale)),
+            opacity: termDepth,
+          };
+        }
+      }
+
       // ==================== 6. ARRIVAL SHOCKWAVE RIPPLES ====================
       for (let i = shockwavesRef.current.length - 1; i >= 0; i--) {
         const sw = shockwavesRef.current[i];
@@ -1639,6 +1803,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       if (uiSyncTick % 2 === 0) {
         setBeacons(nextBeacons);
         setOriginScreenPos(nextOriginScreen);
+        setTerminusBeacon(nextTerminusBeacon);
       }
       const tel = computeTelemetryFromZ(extZ, instVelocity);
       const urgentSync =
@@ -1723,7 +1888,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     <section
       className={`wl3d-stage ${isEntering ? 'wl3d-stage--entering' : ''} ${
         isReturning ? 'wl3d-stage--returning' : ''
-      }`}
+      } ${isEnteringChronicle ? 'wl3d-stage--to-chronicle' : ''}`}
       onMouseMove={handlePointerMove}
       style={
         {
@@ -1761,7 +1926,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         role="slider"
         aria-label="世界线进度轨道"
         aria-valuemin={0}
-        aria-valuemax={PORTALS.length}
+        aria-valuemax={TERMINUS_STATION_INDEX}
         aria-valuenow={displayedStation ?? 0}
         tabIndex={0}
       >
@@ -1802,6 +1967,25 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
             <span className="wl3d-beacon-code">{b.portal.code}</span>
           </button>
         ))}
+
+        {terminusBeacon && (
+          <button
+            type="button"
+            className="wl3d-distant-beacon wl3d-terminus-beacon"
+            style={{
+              left: `${terminusBeacon.x}px`,
+              top: `${terminusBeacon.y}px`,
+              opacity: terminusBeacon.opacity,
+              transform: `translate(-50%, -50%) scale(${terminusBeacon.scale})`,
+            }}
+            onClick={() => {
+              targetZRef.current = TERMINUS_Z;
+            }}
+            aria-label="进入世界线终点：鹏洛客编年史"
+          >
+            <span className="wl3d-beacon-code wl3d-terminus-code">CHRONICLE · 编年史</span>
+          </button>
+        )}
       </div>
 
       {/* Station Card Physically Unfolding Out of Its 3D Glowing Star-Point */}

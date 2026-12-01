@@ -395,10 +395,14 @@ export const CHRONICLE_PROFILE = {
   location: 'China · GuangDong',
   affiliation: 'SZU',
   avatar: './static/img/logo.png',
-  tags: ['大四', '摄影', '健身', '电子', '胶佬', 'ACGN', '旅行', '阅读', '牌佬'],
+  planeswalkerImage: './static/img/planeswalker-chronicle.jpg',
+  planeswalkerName: 'Jace, the Mind Sculptor · 心灵塑师杰斯',
+  planeswalkerArtist: 'Jason Chan',
+  tags: ['博一', '摄影', '健身', '电子', '胶佬', 'ACGN', '旅行', '阅读', '牌佬'],
 };
 
 export const CHRONICLE_TIMELINE: TimelineMilestone[] = [
+  { date: '2026.12', event: '重构时空渡桥', highlight: true },
   { date: '2026.2', event: '搭建恋爱记录网站', highlight: true },
   { date: '2025.4', event: '搭建自己的视频资源站' },
   { date: '2025.4', event: '搭建自己的图床' },

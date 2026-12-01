@@ -124,9 +124,31 @@
 }
 
 .wl3d-stage--entering .wl3d-scroll-rail,
-.wl3d-stage--returning .wl3d-scroll-rail {
+.wl3d-stage--returning .wl3d-scroll-rail,
+.wl3d-stage--to-chronicle .wl3d-scroll-rail {
   opacity: 0;
   pointer-events: none;
+}
+
+.wl3d-terminus-beacon {
+  z-index: 26;
+  padding: 12px 14px;
+}
+
+.wl3d-terminus-code {
+  margin-top: 24px;
+  color: rgba(248, 224, 174, 0.84);
+  letter-spacing: 0.2em;
+  text-shadow:
+    0 1px 10px rgba(0, 0, 0, 0.95),
+    0 0 14px rgba(244, 205, 136, 0.45);
+}
+
+.wl3d-terminus-beacon:hover .wl3d-terminus-code {
+  color: #ffffff;
+  text-shadow:
+    0 0 14px var(--gold-pale),
+    0 0 24px var(--aether-cyan);
 }
 
 .wl3d-scroll-track-line {
