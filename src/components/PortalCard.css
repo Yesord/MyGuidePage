@@ -430,3 +430,62 @@
   color: #4ade80;
   border-color: rgba(74, 222, 128, 0.55);
 }
+
+@media (max-width: 680px) {
+  .portal-card {
+    border-radius: 14px;
+  }
+
+  .portal-card-link {
+    gap: 12px;
+    padding: 14px 15px 13px;
+  }
+
+  .portal-card-top {
+    gap: 6px;
+    padding-right: 36px;
+  }
+
+  .portal-coord {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  .portal-host {
+    font-size: 10.5px;
+  }
+
+  .portal-medallion {
+    width: 40px;
+    height: 40px;
+  }
+
+  .portal-title {
+    font-size: 15.5px;
+  }
+
+  .portal-desc {
+    margin-top: 4px;
+    font-size: 12.5px;
+  }
+
+  .portal-card-footer {
+    padding-top: 9px;
+  }
+
+  .portal-tag {
+    font-size: 10.5px;
+    padding: 2px 6px;
+  }
+
+  .portal-copy-anchor {
+    top: 10px;
+    right: 10px;
+  }
+
+  .portal-copy-btn {
+    width: 30px;
+    height: 30px;
+    opacity: 0.9;
+  }
+}

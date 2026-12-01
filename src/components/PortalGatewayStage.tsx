@@ -102,6 +102,7 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
   const doorPromptRef = useRef<HTMLDivElement | null>(null);
 
   const pointerRef = useRef({ x: 0, y: 0 });
+  const touchDraggedRef = useRef(false);
   const initApp = isEmerging ? 1 : initialApproach;
   const targetApproachRef = useRef(initApp);
   const approachRef = useRef(initApp);
@@ -173,6 +174,8 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
   useEffect(() => {
     let doorPressure = 0;
     let lastTouchY = 0;
+    let touchTravel = 0;
+    let touchInOverlay = false;
 
     const onWheel = (event: WheelEvent) => {
       if (liveRef.current.isWarpingIn || liveRef.current.isEmerging || liveRef.current.isUiBlocked) {
@@ -200,11 +203,20 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
     };
 
     const onTouchStart = (event: TouchEvent) => {
+      const target = event.target as HTMLElement | null;
+      touchInOverlay = Boolean(
+        target?.closest('[role="dialog"]') ||
+          target?.closest('.settings-popover') ||
+          target?.closest('.floating-settings-root')
+      );
+      touchTravel = 0;
+      touchDraggedRef.current = false;
       if (event.touches[0]) lastTouchY = event.touches[0].clientY;
     };
 
     const onTouchMove = (event: TouchEvent) => {
       if (
+        touchInOverlay ||
         liveRef.current.isWarpingIn ||
         liveRef.current.isEmerging ||
         liveRef.current.isUiBlocked ||
@@ -212,13 +224,18 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       ) {
         return;
       }
+      event.preventDefault();
       const curY = event.touches[0].clientY;
       const dy = lastTouchY - curY;
       lastTouchY = curY;
+      touchTravel += Math.abs(dy);
+      if (touchTravel > 12) {
+        touchDraggedRef.current = true;
+      }
 
-      if (dy > 4 && targetApproachRef.current >= 0.99 && approachRef.current >= 0.92) {
+      if (dy > 3 && targetApproachRef.current >= 0.99 && approachRef.current >= 0.92) {
         doorPressure += dy;
-        if (doorPressure >= 42) {
+        if (doorPressure >= 38) {
           doorPressure = 0;
           onEnterWorldlines();
         }
@@ -226,7 +243,7 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       }
 
       doorPressure = 0;
-      targetApproachRef.current = Math.max(0, Math.min(1, targetApproachRef.current + dy * 0.0032));
+      targetApproachRef.current = Math.max(0, Math.min(1, targetApproachRef.current + dy * 0.0038));
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -258,7 +275,7 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
 
     window.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('wheel', onWheel);
@@ -277,12 +294,12 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.4);
+    let dpr = Math.min(window.devicePixelRatio || 1, width <= 768 ? 1.25 : 1.4);
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 1.4);
+      dpr = Math.min(window.devicePixelRatio || 1, width <= 768 ? 1.25 : 1.4);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
@@ -719,6 +736,10 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
   };
 
   const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (touchDraggedRef.current) {
+      touchDraggedRef.current = false;
+      return;
+    }
     if (isTransitioning || isUiBlocked) return;
     const target = event.target as HTMLElement;
     if (target.closest('button') || target.closest('a') || target.closest('[role="dialog"]')) {

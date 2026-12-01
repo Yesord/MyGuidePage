@@ -552,6 +552,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   useEffect(() => {
     let originUpPressure = 0;
     let lastTouchY = 0;
+    let touchInOverlay = false;
 
     const onWheel = (event: WheelEvent) => {
       if (
@@ -624,11 +625,19 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     };
 
     const onTouchStart = (event: TouchEvent) => {
+      const target = event.target as HTMLElement | null;
+      touchInOverlay = Boolean(
+        target?.closest('[role="dialog"]') ||
+          target?.closest('.settings-popover') ||
+          target?.closest('.floating-settings-root') ||
+          target?.closest('.wl3d-scroll-rail')
+      );
       if (event.touches[0]) lastTouchY = event.touches[0].clientY;
     };
 
     const onTouchMove = (event: TouchEvent) => {
       if (
+        touchInOverlay ||
         liveRef.current.isUiBlocked ||
         liveRef.current.isReturning ||
         liveRef.current.isEntering ||
@@ -636,6 +645,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       ) {
         return;
       }
+      event.preventDefault();
       const curY = event.touches[0].clientY;
       const dy = lastTouchY - curY;
       lastTouchY = curY;
@@ -643,7 +653,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       if (dy < 0 && targetZRef.current <= 2 && extendedZRef.current <= 18) {
         if (performance.now() - originArrivedAtRef.current > 400) {
           originUpPressure += Math.abs(dy);
-          if (originUpPressure > 42) {
+          if (originUpPressure > 38) {
             originUpPressure = 0;
             liveRef.current.onReturnToPortal();
           }
@@ -652,7 +662,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       }
 
       originUpPressure = 0;
-      const nextTarget = Math.max(0, Math.min(MAX_WORLD_Z, targetZRef.current + dy * 2.1));
+      const nextTarget = Math.max(0, Math.min(MAX_WORLD_Z, targetZRef.current + dy * 2.35));
       if (targetZRef.current > 2 && nextTarget <= 2) {
         originArrivedAtRef.current = performance.now();
       }
@@ -660,13 +670,16 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     };
 
     const onTouchEnd = () => {
-      scheduleProximitySnap();
+      if (!touchInOverlay) {
+        scheduleProximitySnap();
+      }
+      touchInOverlay = false;
     };
 
     window.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
 
     return () => {
@@ -698,12 +711,12 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.4);
+    let dpr = Math.min(window.devicePixelRatio || 1, width <= 768 ? 1.25 : 1.4);
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 1.4);
+      dpr = Math.min(window.devicePixelRatio || 1, width <= 768 ? 1.25 : 1.4);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
@@ -774,16 +787,18 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const cam = camPosRef.current;
       const dz = wz - cam.z;
       if (dz <= 24) return null;
+      const xCompression = width < 820 ? Math.max(0.28, Math.min(1, (width - 36) / 1020)) : 1;
+      const yCenterRatio = width <= 680 ? 0.6 : 0.53;
       const scale = dynamicFovRef.current / dz;
-      const rx = (wx - cam.x) * scale;
+      const rx = (wx - cam.x) * scale * xCompression;
       const ry = (wy - cam.y) * scale;
       const roll = camRollRef.current;
       const cosR = Math.cos(roll);
       const sinR = Math.sin(roll);
       return {
         x: width * 0.5 + (rx * cosR - ry * sinR),
-        y: height * 0.53 + (rx * sinR + ry * cosR),
-        scale,
+        y: height * yCenterRatio + (rx * sinR + ry * cosR),
+        scale: scale * (0.76 + 0.24 * xCompression),
         dz,
       };
     };
@@ -939,17 +954,24 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         const liveNodePt = project(st.x, st.y, st.z);
 
         // Rock-solid parallax-free rested position directly above this station's star-point
+        const isMobile = width <= 680;
+        const xCompression = width < 820 ? Math.max(0.28, Math.min(1, (width - 36) / 1020)) : 1;
+        const yCenterRatio = isMobile ? 0.6 : 0.53;
         const restSpine = getSpinePoint(st.z);
         const restScale = BASE_FOV / CAMERA_OFFSET_Z;
-        const anchorX = width * 0.5 + (st.x - restSpine.x * 0.6) * restScale;
-        const anchorY = height * 0.53 + (st.y - (restSpine.y * 0.4 - 22)) * restScale;
+        const anchorX = width * 0.5 + (st.x - restSpine.x * 0.6) * restScale * xCompression;
+        const anchorY = height * yCenterRatio + (st.y - (restSpine.y * 0.4 - 22)) * restScale;
 
-        const cardW = Math.min(436, width - 40);
-        const cardH = cardWrapRef.current?.offsetHeight || 224;
-        const restX = Math.max(cardW * 0.5 + 28, Math.min(width - cardW * 0.5 - 48, anchorX));
+        const cardW = isMobile ? Math.min(350, width - 48) : Math.min(436, width - 40);
+        const cardH = cardWrapRef.current?.offsetHeight || (isMobile ? 196 : 224);
+        const restX = isMobile
+          ? (width - 10) * 0.5
+          : Math.max(cardW * 0.5 + 28, Math.min(width - cardW * 0.5 - 48, anchorX));
+        const topSafe = isMobile ? 68 : 26;
+        const bottomSafe = isMobile ? 168 : 156;
         const restY = Math.max(
-          cardH * 0.5 + 26,
-          Math.min(height - 156 - cardH * 0.5, anchorY - 142)
+          cardH * 0.5 + topSafe,
+          Math.min(height - bottomSafe - cardH * 0.5, anchorY - (isMobile ? 172 : 142))
         );
 
         const originX = liveNodePt ? liveNodePt.x : restX;

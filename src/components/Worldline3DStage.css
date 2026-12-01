@@ -4,7 +4,9 @@
   z-index: 10;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+  touch-action: none;
   background: radial-gradient(ellipse 80% 70% at 50% 44%, #11122b 0%, #070713 58%, #04040a 100%);
 }
 
@@ -241,6 +243,29 @@
 
 @media (max-width: 960px) {
   .wl3d-active-card-wrapper {
-    width: min(420px, calc(100vw - 32px));
+    width: min(420px, calc(100vw - 44px));
+  }
+}
+
+@media (max-width: 680px) {
+  .wl3d-active-card-wrapper {
+    width: min(350px, calc(100vw - 48px));
+  }
+
+  .wl3d-scroll-rail {
+    right: 6px;
+    width: 12px;
+    height: min(156px, 24vh);
+    top: 52%;
+  }
+
+  .wl3d-scroll-pill-thumb {
+    width: 3px;
+    height: 22px;
+  }
+
+  .wl3d-distant-beacon {
+    width: 42px;
+    height: 42px;
   }
 }

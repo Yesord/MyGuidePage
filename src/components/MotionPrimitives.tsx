@@ -138,7 +138,13 @@ export const Magnetic: React.FC<MagneticProps> = ({
   const ref = useRef<HTMLDivElement | null>(null);
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (disabled || !ref.current) return;
+    if (
+      disabled ||
+      !ref.current ||
+      (typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches)
+    ) {
+      return;
+    }
     const rect = ref.current.getBoundingClientRect();
     const dx = e.clientX - (rect.left + rect.width / 2);
     const dy = e.clientY - (rect.top + rect.height / 2);
@@ -234,6 +240,9 @@ export function useProximityGlow(
 ) {
   useEffect(() => {
     if (!enabled) return;
+    if (typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+      return;
+    }
 
     const onPointerMove = (e: PointerEvent) => {
       const el = ref.current;

@@ -4,10 +4,12 @@
   z-index: 60;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: #05050c;
   cursor: pointer;
   user-select: none;
+  touch-action: none;
 }
 
 /* Transparent backing during dimensional aperture transit so live 3D Worldline space shines straight through! */
@@ -214,12 +216,36 @@
 }
 
 @media (max-width: 680px) {
+  .gateway-far-cue {
+    bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 20px;
+  }
+
+  .gateway-door-whisper {
+    bottom: calc(5.8vh + env(safe-area-inset-bottom, 0px));
+    gap: 10px;
+    padding: 8px 16px;
+    max-width: calc(100vw - 20px);
+  }
+
   .gateway-whisper-rule {
-    width: 18px;
+    width: 14px;
+    flex-shrink: 0;
   }
 
   .gateway-whisper-text {
-    font-size: 12px;
-    letter-spacing: 0.16em;
+    font-size: 11.5px;
+    letter-spacing: 0.14em;
+  }
+}
+
+@media (max-width: 380px) {
+  .gateway-whisper-rule {
+    width: 10px;
+  }
+
+  .gateway-whisper-text {
+    font-size: 11px;
+    letter-spacing: 0.1em;
   }
 }

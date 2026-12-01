@@ -102,8 +102,9 @@ const FRAGMENT_SHADER_SRC = `
 
     float appEase = uApproach * uApproach * (3.0 - 2.0 * uApproach);
     float farFactor = 1.0 - appEase;
+    float portraitFactor = smoothstep(1.05, 0.58, screenAspect);
     float breath = 1.0 + 0.013 * sin(uTime * 0.42) * uCharged;
-    float approachZoom = mix(1.02, 1.44, appEase);
+    float approachZoom = mix(1.02, mix(1.44, 1.22, portraitFactor), appEase);
     float warpZoom = 1.0 + pow(uWarp, 1.9) * 3.15;
     float totalZoom = breath * approachZoom * warpZoom;
 
@@ -417,8 +418,9 @@ export const LivingPaintingWebGL: React.FC<LivingPaintingWebGLProps> = ({
     const syncSize = () => {
       viewW = window.innerWidth;
       viewH = window.innerHeight;
-      // Cap WebGL backing DPR at 1.35: preserves razor-crisp 2K detail while cutting GPU fill-rate by ~55% on HiDPI screens!
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+      // Cap WebGL backing DPR at 1.2 on mobile / 1.35 on desktop: crisp 2K detail while cutting GPU fill-rate on 3x Retina phones!
+      const dprCap = viewW <= 768 ? 1.2 : 1.35;
+      const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       const w = Math.floor(viewW * dpr);
       const h = Math.floor(viewH * dpr);
       if (canvas.width !== w || canvas.height !== h) {
@@ -457,7 +459,11 @@ export const LivingPaintingWebGL: React.FC<LivingPaintingWebGLProps> = ({
       const { artwork: art, isCharged: charged } = propsRef.current;
       const elapsed = (now - startTime) * 0.001;
       const appEase = approach * approach * (3 - 2 * approach);
-      const approachZoom = 1.02 + (1.44 - 1.02) * appEase;
+      const screenAspect = viewW / Math.max(viewH, 1);
+      const pRaw = Math.max(0, Math.min(1, (1.05 - screenAspect) / (1.05 - 0.58)));
+      const portraitFactor = pRaw * pRaw * (3 - 2 * pRaw);
+      const maxApproachZoom = 1.44 + (1.22 - 1.44) * portraitFactor;
+      const approachZoom = 1.02 + (maxApproachZoom - 1.02) * appEase;
 
       const pLerp = dampLerp(0.06, dtScale);
       smoothPointerX += (pointerRef.current.x - smoothPointerX) * pLerp;
@@ -467,7 +473,6 @@ export const LivingPaintingWebGL: React.FC<LivingPaintingWebGLProps> = ({
       const emitKey = `${art.id}|${viewW}|${viewH}|${approachZoom.toFixed(3)}`;
       if (emitKey !== lastEmitKey) {
         lastEmitKey = emitKey;
-        const screenAspect = viewW / Math.max(viewH, 1);
         const imgAspect = iw / Math.max(ih, 1);
 
         let screenPx = art.portalCenter[0];
@@ -484,10 +489,14 @@ export const LivingPaintingWebGL: React.FC<LivingPaintingWebGLProps> = ({
           radiusPx = art.portalRadius * viewH;
         }
 
+        const scaledRadius = radiusPx * approachZoom;
+        const framedRadius =
+          screenAspect < 0.9 ? Math.min(scaledRadius, viewW * 0.41) : scaledRadius;
+
         emitPortalCoords.current?.({
           x: screenPx * viewW,
           y: screenPy * viewH,
-          radiusPx: radiusPx * approachZoom,
+          radiusPx: framedRadius,
         });
       }
 

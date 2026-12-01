@@ -154,7 +154,7 @@ export const FloatingSettingsButton: React.FC<FloatingSettingsButtonProps> = ({
               >
                 <Search size={14} />
                 <span className="settings-row-label">搜寻牌库 · 快速检索</span>
-                <kbd>Ctrl K</kbd>
+                <kbd className="settings-kbd--desktop">Ctrl K</kbd>
               </SpecularButton>
 
               <SpecularButton

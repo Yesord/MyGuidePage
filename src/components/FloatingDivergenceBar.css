@@ -409,7 +409,7 @@
 
 @media (max-width: 680px) {
   .nixie-meter {
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     transform: translateX(-50%) scale(0.84);
     transform-origin: center bottom;
   }
@@ -421,5 +421,16 @@
   .nixie-tube-row {
     gap: 5px;
     padding: 0 10px;
+  }
+}
+
+@media (max-width: 380px) {
+  .nixie-meter {
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%) scale(0.76);
+  }
+
+  .nixie-meter--returning {
+    transform: translateX(-50%) translateY(18px) scale(0.72);
   }
 }
