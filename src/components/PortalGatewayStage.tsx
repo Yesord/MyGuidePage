@@ -276,12 +276,12 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.4);
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.4);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
@@ -308,7 +308,7 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       bokehGold: makeSoftSprite('#fffdf0', [244, 205, 136], true),
     };
 
-    const sparks: DepthSpark[] = Array.from({ length: 108 }, (_, idx) => {
+    const sparks: DepthSpark[] = Array.from({ length: 68 }, (_, idx) => {
       const roll = idx % 10;
       const tier: DepthSpark['tier'] = roll < 5 ? 'mote' : roll < 8 ? 'ribbon' : 'bokeh';
       const hue: DepthSpark['hue'] =
@@ -325,8 +325,8 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
       };
     });
 
-    const filaments: OrbitalFilament[] = Array.from({ length: 14 }, (_, idx) => ({
-      angle: (idx / 14) * Math.PI * 2 + Math.random() * 0.4,
+    const filaments: OrbitalFilament[] = Array.from({ length: 10 }, (_, idx) => ({
+      angle: (idx / 10) * Math.PI * 2 + Math.random() * 0.4,
       speed: (0.14 + Math.random() * 0.22) * (idx % 2 === 0 ? 1 : -1),
       radiusMul: 0.62 + (idx % 5) * 0.11 + Math.random() * 0.06,
       arcSpan: 0.32 + Math.random() * 0.46,
@@ -336,8 +336,8 @@ export const PortalGatewayStage: React.FC<PortalGatewayStageProps> = ({
     }));
 
     // Foreground depth bokeh motes drifting across the vault — sweep outward past lens as you scroll closer!
-    const fgBokeh: ForegroundBokeh[] = Array.from({ length: 28 }, (_, idx) => {
-      const angle = (idx / 28) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+    const fgBokeh: ForegroundBokeh[] = Array.from({ length: 18 }, (_, idx) => {
+      const angle = (idx / 18) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
       const dist = 0.22 + Math.random() * 0.44;
       return {
         baseX: Math.cos(angle) * dist,

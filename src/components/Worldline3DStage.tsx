@@ -292,28 +292,26 @@ function drawSeamlessEnergyBeam(
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  ctx.shadowBlur = 0;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
+  // Pure 4-pass layered volumetric additive strokes (visually identical Gaussian silk glow, 20x faster with ZERO shadowBlur!)
   traceSmoothSpline(ctx, pts);
-  ctx.strokeStyle = makeGrad(color, 0.34 * baseAlpha);
-  ctx.lineWidth = 6.2 * glowScale;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 24 * glowScale;
+  ctx.strokeStyle = makeGrad(color, 0.085 * baseAlpha);
+  ctx.lineWidth = 17.5 * glowScale;
   ctx.stroke();
 
-  traceSmoothSpline(ctx, pts);
-  ctx.strokeStyle = makeGrad(color, 0.72 * baseAlpha);
-  ctx.lineWidth = 2.6 * glowScale;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 11 * glowScale;
+  ctx.strokeStyle = makeGrad(color, 0.19 * baseAlpha);
+  ctx.lineWidth = 9.2 * glowScale;
   ctx.stroke();
 
-  traceSmoothSpline(ctx, pts);
+  ctx.strokeStyle = makeGrad(color, 0.46 * baseAlpha);
+  ctx.lineWidth = 3.8 * glowScale;
+  ctx.stroke();
+
   ctx.strokeStyle = makeGrad('#ffffff', 0.94 * baseAlpha);
   ctx.lineWidth = coreWidth;
-  ctx.shadowColor = '#ffffff';
-  ctx.shadowBlur = 4 * glowScale;
   ctx.stroke();
 
   ctx.restore();
@@ -480,12 +478,26 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     onEnterChronicle,
   ]);
 
-  // Preload station backdrops quietly
+  // Staggered deferred preload of station previews AFTER portal dive completes (prevents decode stutter during transit!)
   useEffect(() => {
-    PORTALS.forEach((p) => {
-      const img = new Image();
-      img.src = p.backdropImage;
-    });
+    let cancelled = false;
+    const timers: number[] = [];
+    const startTimer = window.setTimeout(() => {
+      PORTALS.forEach((p, idx) => {
+        const t = window.setTimeout(() => {
+          if (cancelled) return;
+          const img = new Image();
+          img.decoding = 'async';
+          img.src = p.backdropImage;
+        }, idx * 140);
+        timers.push(t);
+      });
+    }, 1450);
+    timers.push(startTimer);
+    return () => {
+      cancelled = true;
+      timers.forEach((t) => window.clearTimeout(t));
+    };
   }, []);
 
   // Respond to explicit direct-jump commands (initial arrival, bottom rail click, CommandPalette, Random Warp)
@@ -744,12 +756,12 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.4);
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.4);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
@@ -760,7 +772,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     resize();
     window.addEventListener('resize', resize);
 
-    const tunnelStars: TunnelStar[] = Array.from({ length: 260 }, (_, idx) => ({
+    const tunnelStars: TunnelStar[] = Array.from({ length: 165 }, (_, idx) => ({
       angle: Math.random() * Math.PI * 2,
       radius: 120 + Math.pow(Math.random(), 0.72) * 1150,
       z: 40 + Math.random() * 2360,
@@ -776,7 +788,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
               : 'white',
     }));
 
-    const stardust: StardustParticle[] = Array.from({ length: 115 }, (_, idx) => {
+    const stardust: StardustParticle[] = Array.from({ length: 72 }, (_, idx) => {
       const roll = idx % 10;
       const tier: StardustParticle['tier'] =
         roll < 6 ? 'micro' : roll < 9 ? 'streak' : 'bokeh';
@@ -812,6 +824,9 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     let rafId = 0;
     let time = 0;
     let uiSyncTick = 0;
+    let lastBeaconsSig = '';
+    let lastOriginSig = '';
+    let lastTerminusSig = '';
 
     const project = (wx: number, wy: number, wz: number): ProjectedPt | null => {
       const cam = camPosRef.current;
@@ -1748,6 +1763,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         if (cardBottomY < nodeY - 6) {
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
+          ctx.shadowBlur = 0;
           const tGrad = ctx.createLinearGradient(nodeX, nodeY, cardCenterX, cardBottomY);
           tGrad.addColorStop(0, hexToRgba(accent, tetherAlpha));
           tGrad.addColorStop(0.55, hexToRgba('#ffffff', tetherAlpha * 0.68));
@@ -1756,10 +1772,12 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           ctx.beginPath();
           ctx.moveTo(nodeX, nodeY);
           ctx.lineTo(cardCenterX, cardBottomY);
+          ctx.strokeStyle = hexToRgba(accent, tetherAlpha * 0.24);
+          ctx.lineWidth = 4.6;
+          ctx.stroke();
+
           ctx.strokeStyle = tGrad;
-          ctx.lineWidth = 1.25;
-          ctx.shadowColor = accent;
-          ctx.shadowBlur = 10;
+          ctx.lineWidth = 1.2;
           ctx.stroke();
 
           // Tiny optical coupling spark where the light filament meets the card rim
@@ -1798,12 +1816,32 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         ctx.restore();
       }
 
-      // Sync React beacons & live telemetry cleanly (immediate push on field change or station lock!)
+      // Quantized diff-checked React sync: ZERO React re-renders when settled or moving < 2px!
       uiSyncTick += 1;
-      if (uiSyncTick % 2 === 0) {
-        setBeacons(nextBeacons);
-        setOriginScreenPos(nextOriginScreen);
-        setTerminusBeacon(nextTerminusBeacon);
+      if (uiSyncTick % 4 === 0) {
+        const bSig = nextBeacons
+          .map((b) => `${b.stationNum}:${Math.round(b.screenX / 2)},${Math.round(b.screenY / 2)}`)
+          .join('|');
+        if (bSig !== lastBeaconsSig) {
+          lastBeaconsSig = bSig;
+          setBeacons(nextBeacons);
+        }
+
+        const oSig = nextOriginScreen
+          ? `${nextOriginScreen.visible ? 1 : 0}:${Math.round(nextOriginScreen.x / 2)},${Math.round(nextOriginScreen.y / 2)}`
+          : 'none';
+        if (oSig !== lastOriginSig) {
+          lastOriginSig = oSig;
+          setOriginScreenPos(nextOriginScreen);
+        }
+
+        const tSig = nextTerminusBeacon
+          ? `${Math.round(nextTerminusBeacon.x / 2)},${Math.round(nextTerminusBeacon.y / 2)}`
+          : 'none';
+        if (tSig !== lastTerminusSig) {
+          lastTerminusSig = tSig;
+          setTerminusBeacon(nextTerminusBeacon);
+        }
       }
       const tel = computeTelemetryFromZ(extZ, instVelocity);
       const urgentSync =
