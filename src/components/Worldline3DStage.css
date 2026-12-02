@@ -247,7 +247,7 @@
   }
 }
 
-/* ==================== UPWARD-LOOKING WORLDLINE TREE OVERLAY & MINI-PAGE POPUP ==================== */
+/* ==================== OVERHEAD WORLDLINE TREE OVERLAY & LUSION MINI-WINDOW ==================== */
 .wl3d-tree-hint {
   position: fixed;
   top: calc(18px + env(safe-area-inset-top, 0px));
@@ -315,139 +315,106 @@
   outline-offset: 2px;
 }
 
-/* Holographic Mini Webpage Preview Card ("跳一个小页面出来") */
+/* Lusion-Inspired Editorial Mini-Window with Directional Curtain Wipe & Symmetrical Close */
 .wl3d-tree-minipage {
   position: fixed;
   z-index: 42;
-  border-radius: 13px;
+  border-radius: 15px;
   overflow: hidden;
-  background: linear-gradient(168deg, rgba(16, 14, 30, 0.96) 0%, rgba(8, 8, 18, 0.98) 100%);
-  border: 1px solid color-mix(in srgb, var(--mini-accent, #67e8ff) 48%, rgba(244, 205, 136, 0.45));
+  background: linear-gradient(168deg, rgba(14, 15, 28, 0.95) 0%, rgba(7, 8, 16, 0.98) 100%);
+  border: 1px solid color-mix(in srgb, var(--mini-accent, #67e8ff) 42%, rgba(255, 255, 255, 0.14));
   box-shadow:
-    inset 0 1px 0 rgba(255, 244, 222, 0.22),
-    0 18px 46px rgba(0, 0, 0, 0.78),
-    0 0 26px color-mix(in srgb, var(--mini-accent, #67e8ff) 24%, transparent);
-  animation: treeMiniPagePop 0.24s cubic-bezier(0.22, 1.24, 0.36, 1) both;
+    inset 0 1px 0 rgba(255, 250, 240, 0.18),
+    0 22px 54px rgba(0, 0, 0, 0.82),
+    0 0 30px color-mix(in srgb, var(--mini-accent, #67e8ff) 20%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  will-change: transform, opacity, clip-path;
 }
 
-@keyframes treeMiniPagePop {
-  from {
+.wl3d-tree-minipage--side-right {
+  transform-origin: 0% 50%;
+  --enter-x: -18px;
+  --enter-y: 0px;
+  --clip-closed: inset(5% 28% 5% 0% round 15px);
+}
+
+.wl3d-tree-minipage--side-left {
+  transform-origin: 100% 50%;
+  --enter-x: 18px;
+  --enter-y: 0px;
+  --clip-closed: inset(5% 0% 5% 28% round 15px);
+}
+
+.wl3d-tree-minipage--side-above {
+  transform-origin: 50% 100%;
+  --enter-x: 0px;
+  --enter-y: 16px;
+  --clip-closed: inset(24% 5% 0% 5% round 15px);
+}
+
+.wl3d-tree-minipage--side-below {
+  transform-origin: 50% 0%;
+  --enter-x: 0px;
+  --enter-y: -16px;
+  --clip-closed: inset(0% 5% 24% 5% round 15px);
+}
+
+.wl3d-tree-minipage--open {
+  animation: lusionMiniOpen 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wl3d-tree-minipage--closing {
+  pointer-events: none;
+  animation: lusionMiniClose 0.235s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes lusionMiniOpen {
+  0% {
     opacity: 0;
-    transform: translateY(7px) scale(0.92);
+    clip-path: var(--clip-closed, inset(6% 24% 6% 0% round 15px));
+    transform: translate3d(var(--enter-x, -16px), var(--enter-y, 0px), 0) scale(0.91);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    clip-path: inset(0 0 0 0 round 15px);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-.wl3d-minipage-chrome {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 9px;
-  background: rgba(28, 22, 42, 0.9);
-  border-bottom: 1px solid rgba(221, 150, 82, 0.2);
-}
-
-.wl3d-minipage-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.wl3d-minipage-dots i {
-  display: block;
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 50%;
-  background: rgba(244, 205, 136, 0.38);
-}
-
-.wl3d-minipage-dots i:first-child {
-  background: rgba(244, 140, 140, 0.72);
-}
-
-.wl3d-minipage-dots i:nth-child(2) {
-  background: rgba(245, 204, 132, 0.76);
-}
-
-.wl3d-minipage-dots i:nth-child(3) {
-  background: rgba(103, 232, 255, 0.78);
-}
-
-.wl3d-minipage-code {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  color: var(--gold-specular);
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(221, 150, 82, 0.14);
-  flex-shrink: 0;
-}
-
-.wl3d-minipage-host {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 1;
-}
-
-.wl3d-minipage-status {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.wl3d-minipage-status--online {
-  background: #4ade80;
-  box-shadow: 0 0 6px rgba(74, 222, 128, 0.8);
-}
-
-.wl3d-minipage-status--subsite {
-  background: var(--aether-cyan);
-  box-shadow: 0 0 6px rgba(103, 232, 255, 0.8);
-}
-
-.wl3d-minipage-status--wip {
-  background: var(--copper-bright);
-}
-
-.wl3d-minipage-close {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-muted);
-  transition: color 0.18s ease, background 0.18s ease;
-}
-
-.wl3d-minipage-close:hover {
-  color: var(--ink-primary);
-  background: rgba(255, 255, 255, 0.1);
+@keyframes lusionMiniClose {
+  0% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 15px);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    clip-path: var(--clip-closed, inset(6% 24% 6% 0% round 15px));
+    transform: translate3d(calc(var(--enter-x, -16px) * 0.72), calc(var(--enter-y, 0px) * 0.72), 0)
+      scale(0.93);
+  }
 }
 
 .wl3d-minipage-link {
   display: block;
   text-decoration: none;
+  color: inherit;
 }
 
+.wl3d-minipage-media-frame {
+  padding: 8px 8px 0;
+}
+
+/* Lusion-style Stationary Rounded Full-Bleed 20:13 Media Mask */
 .wl3d-minipage-viewport {
   position: relative;
-  height: 118px;
+  width: 100%;
+  aspect-ratio: 20 / 13;
+  border-radius: 10px;
   overflow: hidden;
-  background: #070712;
-  border-bottom: 1px solid rgba(221, 150, 82, 0.16);
+  background: #060711;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .wl3d-minipage-shot {
@@ -455,93 +422,255 @@
   inset: 0;
   background-size: cover;
   background-position: center top;
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: scale(1.015);
+  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1), filter 0.32s ease;
+  will-change: transform;
+}
+
+.wl3d-tree-minipage--open .wl3d-minipage-shot {
+  animation: lusionMediaSettle 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wl3d-tree-minipage--closing .wl3d-minipage-shot {
+  transform: scale(1.09);
+  transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .wl3d-minipage-link:hover .wl3d-minipage-shot {
-  transform: scale(1.06);
+  transform: scale(1.08);
+}
+
+@keyframes lusionMediaSettle {
+  0% {
+    transform: scale(1.15);
+    filter: brightness(1.16);
+  }
+  100% {
+    transform: scale(1.015);
+    filter: brightness(1);
+  }
 }
 
 .wl3d-minipage-sheen {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(6, 8, 18, 0.08) 0%,
-    rgba(6, 8, 18, 0.04) 55%,
-    rgba(6, 8, 18, 0.72) 100%
-  );
+  background:
+    linear-gradient(
+      180deg,
+      rgba(6, 8, 18, 0.16) 0%,
+      rgba(6, 8, 18, 0.02) 50%,
+      rgba(6, 8, 18, 0.72) 100%
+    );
   pointer-events: none;
+}
+
+.wl3d-minipage-sheen::after {
+  content: '';
+  position: absolute;
+  inset: -20% -60%;
+  background: linear-gradient(
+    108deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.16) 49%,
+    rgba(255, 255, 255, 0.03) 56%,
+    transparent 66%
+  );
+  transform: translateX(-65%);
+  opacity: 0;
+}
+
+.wl3d-tree-minipage--open .wl3d-minipage-sheen::after {
+  animation: lusionSheenSweep 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both;
+}
+
+@keyframes lusionSheenSweep {
+  0% {
+    opacity: 0.9;
+    transform: translateX(-65%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(65%);
+  }
+}
+
+.wl3d-minipage-status-pill {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: rgba(244, 246, 255, 0.9);
+  background: rgba(7, 8, 18, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+}
+
+.wl3d-minipage-status {
+  display: block;
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.wl3d-minipage-status--online {
+  background: #4ade80;
+  box-shadow: 0 0 7px rgba(74, 222, 128, 0.85);
+}
+
+.wl3d-minipage-status--subsite {
+  background: var(--aether-cyan);
+  box-shadow: 0 0 7px rgba(103, 232, 255, 0.85);
+}
+
+.wl3d-minipage-status--wip {
+  background: var(--copper-bright);
 }
 
 .wl3d-minipage-div {
   position: absolute;
   right: 8px;
-  bottom: 6px;
+  bottom: 7px;
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  color: rgba(255, 224, 178, 0.92);
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(8, 8, 18, 0.74);
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  color: rgba(255, 224, 178, 0.94);
+  padding: 2px 6.5px;
+  border-radius: 5px;
+  background: rgba(7, 8, 18, 0.76);
   border: 1px solid rgba(255, 148, 48, 0.34);
 }
 
+.wl3d-minipage-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(232, 236, 248, 0.76);
+  background: rgba(7, 8, 18, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+  transition: color 0.18s ease, background 0.18s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wl3d-minipage-close:hover {
+  color: #ffffff;
+  background: rgba(20, 24, 42, 0.92);
+  transform: scale(1.08);
+}
+
+/* Lusion Editorial Typography Footer */
 .wl3d-minipage-body {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px 11px;
-}
-
-.wl3d-minipage-meta {
-  min-width: 0;
-  display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  padding: 11px 13px 13px;
 }
 
-.wl3d-minipage-title {
-  font-family: 'Noto Serif SC', 'Inter', Georgia, serif;
-  font-size: 14.5px;
-  font-weight: 600;
-  color: var(--ink-primary);
-  letter-spacing: 0.03em;
-  transition: color 0.2s ease;
-}
-
-.wl3d-minipage-link:hover .wl3d-minipage-title {
-  color: var(--gold-pale);
-}
-
-.wl3d-minipage-desc {
-  font-size: 11.5px;
-  color: var(--ink-secondary);
+.wl3d-minipage-kicker {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.11em;
+  color: color-mix(in srgb, var(--mini-accent, #67e8ff) 76%, rgba(235, 240, 255, 0.65));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.wl3d-minipage-cta {
-  display: inline-flex;
+.wl3d-minipage-title-row {
+  display: flex;
   align-items: center;
-  gap: 3px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--mini-accent, var(--gold-specular));
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--mini-accent, #67e8ff) 12%, rgba(255, 255, 255, 0.03));
-  border: 1px solid color-mix(in srgb, var(--mini-accent, #67e8ff) 32%, transparent);
-  flex-shrink: 0;
-  transition: background 0.2s ease, transform 0.2s ease;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.wl3d-minipage-link:hover .wl3d-minipage-cta {
-  background: color-mix(in srgb, var(--mini-accent, #67e8ff) 22%, rgba(255, 255, 255, 0.06));
-  transform: translateX(1px);
+.wl3d-minipage-title-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Lusion Signature Sliding Arrow -> Title Glide */
+.wl3d-minipage-slide-arrow {
+  color: var(--mini-accent, #67e8ff);
+  flex-shrink: 0;
+  transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+}
+
+.wl3d-tree-minipage--open .wl3d-minipage-slide-arrow {
+  animation: lusionArrowEnter 0.36s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
+}
+
+.wl3d-tree-minipage--closing .wl3d-minipage-slide-arrow {
+  transform: translateX(-10px);
+  opacity: 0;
+  transition: transform 0.18s ease, opacity 0.16s ease;
+}
+
+@keyframes lusionArrowEnter {
+  0% {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.wl3d-minipage-title {
+  font-family: 'Noto Serif SC', 'Inter', Georgia, serif;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s ease;
+}
+
+.wl3d-minipage-ext-icon {
+  color: rgba(226, 232, 248, 0.56);
+  flex-shrink: 0;
+  transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s ease;
+}
+
+.wl3d-minipage-link:hover .wl3d-minipage-slide-arrow {
+  transform: translateX(3px);
+}
+
+.wl3d-minipage-link:hover .wl3d-minipage-title {
+  transform: translateX(3px);
+  color: var(--gold-pale);
+}
+
+.wl3d-minipage-link:hover .wl3d-minipage-ext-icon {
+  color: var(--mini-accent, var(--gold-specular));
+  transform: translate(2px, -2px);
+}
+
+.wl3d-minipage-desc {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: rgba(212, 218, 236, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 960px) {
@@ -594,6 +723,10 @@
   .wl3d-tree-star-hitbox {
     width: 44px;
     height: 44px;
+  }
+
+  .wl3d-minipage-viewport {
+    aspect-ratio: 16 / 9;
   }
 
   .wl3d-minipage-close {
