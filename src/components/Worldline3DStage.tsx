@@ -3025,60 +3025,52 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         ))}
       </div>
 
-      {/* Overhead Worldline Tree Interactive Bright Star Hitboxes & Subtle Top Whisper */}
+      {/* Overhead Worldline Tree Interactive Bright Star Hitboxes */}
       {isTreeViewActive && (
-        <>
-          <div className="wl3d-tree-hint" aria-hidden="true">
-            <span className="wl3d-tree-hint-rule" />
-            <span className="wl3d-tree-hint-text">世界线树 · 靠近预览，点击亮星跳转站点，上滑返回</span>
-            <span className="wl3d-tree-hint-rule" />
-          </div>
-
-          <div className="wl3d-tree-stars-layer" aria-label="世界线树站点亮星">
-            {treeStars.map((st) => (
-              <a
-                key={st.portal.id}
-                href={st.portal.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`wl3d-tree-star-hitbox ${
-                  miniWindow?.phase === 'open' && miniWindow.stationNum === st.stationNum
-                    ? 'wl3d-tree-star-hitbox--active'
-                    : ''
-                }`}
-                style={{
-                  left: `${st.x}px`,
-                  top: `${st.y}px`,
-                }}
-                onMouseEnter={() => {
-                  openMiniWindow(st, false);
-                }}
-                onFocus={() => {
-                  openMiniWindow(st, false);
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const isCoarseTouch =
-                    typeof window !== 'undefined' &&
-                    window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-                  if (
-                    isCoarseTouch &&
-                    !(
-                      miniWindowRef.current?.stationNum === st.stationNum &&
-                      miniWindowRef.current.phase === 'open'
-                    )
-                  ) {
-                    e.preventDefault();
-                    openMiniWindow(st, true);
-                    return;
-                  }
-                  handleOpenPortalSite(st.portal);
-                }}
-                aria-label={`访问 ${st.portal.title}（${st.portal.code}）`}
-              />
-            ))}
-          </div>
-        </>
+        <div className="wl3d-tree-stars-layer" aria-label="世界线树站点亮星">
+          {treeStars.map((st) => (
+            <a
+              key={st.portal.id}
+              href={st.portal.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`wl3d-tree-star-hitbox ${
+                miniWindow?.phase === 'open' && miniWindow.stationNum === st.stationNum
+                  ? 'wl3d-tree-star-hitbox--active'
+                  : ''
+              }`}
+              style={{
+                left: `${st.x}px`,
+                top: `${st.y}px`,
+              }}
+              onMouseEnter={() => {
+                openMiniWindow(st, false);
+              }}
+              onFocus={() => {
+                openMiniWindow(st, false);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                const isCoarseTouch =
+                  typeof window !== 'undefined' &&
+                  window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+                if (
+                  isCoarseTouch &&
+                  !(
+                    miniWindowRef.current?.stationNum === st.stationNum &&
+                    miniWindowRef.current.phase === 'open'
+                  )
+                ) {
+                  e.preventDefault();
+                  openMiniWindow(st, true);
+                  return;
+                }
+                handleOpenPortalSite(st.portal);
+              }}
+              aria-label={`访问 ${st.portal.title}（${st.portal.code}）`}
+            />
+          ))}
+        </div>
       )}
 
       {/* Lusion-Inspired Silky Open & Symmetrical Close Mini-Window on Star Proximity */}
