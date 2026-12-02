@@ -1832,12 +1832,12 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         };
       };
 
-      // 4 staggered continuous ascending pulse waves rising from Root (h=0) -> Crown Apex (h=1)
+      // 3 staggered slow, meditative ascending pulse waves rising from Root (h=0) -> Crown Apex (h=1)
       const activePulses: number[] = [];
       if (pulseAlpha > 0.02 && !returning) {
-        const pulseCount = 4;
+        const pulseCount = 3;
         for (let k = 0; k < pulseCount; k++) {
-          activePulses.push(charged ? (time * 0.23 + k / pulseCount) % 1 : 0.35);
+          activePulses.push(charged ? (time * 0.095 + k / pulseCount) % 1 : 0.35);
         }
       }
 
@@ -1886,12 +1886,14 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         const treeOFade = Math.min(1, (originPt.dz - 24) / 140) * Math.min(1, treeMorph * 1.8);
         const oFade = Math.min(1, tunnelOFade * (1 - treeMorph) + treeOFade) * (1 - retP);
         const isAtOrigin = extZ <= SNAP_THRESHOLD && treeMorph < 0.05;
-        const breathe = (1 + 0.12 * Math.sin(time * 2.5)) * (1 + retP * 2.6 + treeFlipBell * 0.3);
+        const breathe =
+          (1 + 0.11 * Math.sin(time * (treeMorph > 0.3 ? 1.4 : 2.5))) *
+          (1 + retP * 2.6 + treeFlipBell * 0.3);
         const effOriginScale = originPt.scale * altScaleComp;
 
-        // Expanding luminous pulse rings radiating from the Tree Root Nexus in overhead view!
+        // Expanding luminous pulse rings radiating calmly from the Tree Root Nexus in overhead view!
         if (pulseAlpha > 0.04 && charged) {
-          const rootPulseWave = (time * 0.92) % 1;
+          const rootPulseWave = (time * 0.36) % 1;
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
           for (let rIdx = 0; rIdx < 2; rIdx++) {
