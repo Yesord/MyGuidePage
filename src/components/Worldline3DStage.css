@@ -376,33 +376,29 @@
 }
 
 .wl3d-tree-minipage--open {
-  animation: lusionJellyOpenFade 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: lusionJellyOpenFade 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .wl3d-tree-minipage--closing {
   pointer-events: none;
-  animation: lusionJellyCloseFade 0.235s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: lusionJellyCloseFade 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 @keyframes lusionJellyOpenFade {
   0% {
     opacity: 0;
-    clip-path: var(--clip-closed, inset(6% 24% 6% 0% round 20px));
   }
   100% {
     opacity: 1;
-    clip-path: inset(0 0 0 0 round 20px);
   }
 }
 
 @keyframes lusionJellyCloseFade {
   0% {
     opacity: 1;
-    clip-path: inset(0 0 0 0 round 20px);
   }
   100% {
     opacity: 0;
-    clip-path: var(--clip-closed, inset(6% 24% 6% 0% round 20px));
   }
 }
 
@@ -704,6 +700,15 @@
   .wl3d-tree-star-hitbox {
     width: 44px;
     height: 44px;
+  }
+
+  .wl3d-tree-minipage {
+    background: linear-gradient(
+      158deg,
+      rgba(22, 26, 50, 0.86) 0%,
+      rgba(10, 13, 26, 0.93) 52%,
+      rgba(7, 9, 20, 0.96) 100%
+    );
   }
 
   .wl3d-minipage-viewport {

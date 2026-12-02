@@ -588,6 +588,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   } | null>(null);
   const treeStarsRef = useRef<ProjectedTreeStar[]>([]);
   const hoverLockedByTapRef = useRef(false);
+  const lastStarPointerTypeRef = useRef<string>('mouse');
   const oilBackdropRef = useRef<LusionOilBackdropHandle | null>(null);
   const lastOilPointerRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -2563,9 +2564,16 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         ctx.restore();
       }
 
-      // Save live star screen coordinates & run smooth mouse-proximity hover open / leave close detection
+      // Save live star screen coordinates & run smooth desktop mouse-proximity hover open / leave close detection
       treeStarsRef.current = nextTreeStars;
-      if (treeActiveNow && pointerPxRef.current.active && !hoverLockedByTapRef.current) {
+      const isDesktopHoverEnv =
+        width > 768 && !window.matchMedia('(hover: none), (pointer: coarse)').matches;
+      if (
+        treeActiveNow &&
+        isDesktopHoverEnv &&
+        pointerPxRef.current.active &&
+        !hoverLockedByTapRef.current
+      ) {
         const mx = pointerPxRef.current.x;
         const my = pointerPxRef.current.y;
         let closestDist = TREE_STAR_HOVER_RADIUS;
@@ -3054,50 +3062,55 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
       {/* Overhead Worldline Tree Interactive Bright Star Hitboxes */}
       {isTreeViewActive && (
-        <div className="wl3d-tree-stars-layer" aria-label="世界线树站点亮星">
-          {treeStars.map((st) => (
-            <a
-              key={st.portal.id}
-              href={st.portal.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`wl3d-tree-star-hitbox ${
-                miniWindow?.phase === 'open' && miniWindow.stationNum === st.stationNum
-                  ? 'wl3d-tree-star-hitbox--active'
-                  : ''
-              }`}
-              style={{
-                left: `${st.x}px`,
-                top: `${st.y}px`,
-              }}
-              onMouseEnter={() => {
-                openMiniWindow(st, false);
-              }}
-              onFocus={() => {
-                openMiniWindow(st, false);
-              }}
-              onClick={(e) => {
-                e.stopPropagation();
-                const isCoarseTouch =
-                  typeof window !== 'undefined' &&
-                  window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-                if (
-                  isCoarseTouch &&
-                  !(
-                    miniWindowRef.current?.stationNum === st.stationNum &&
-                    miniWindowRef.current.phase === 'open'
-                  )
-                ) {
-                  e.preventDefault();
-                  openMiniWindow(st, true);
-                  return;
-                }
-                handleOpenPortalSite(st.portal);
-              }}
-              aria-label={`访问 ${st.portal.title}（${st.portal.code}）`}
-            />
-          ))}
-        </div>
+          <div className="wl3d-tree-stars-layer" aria-label="世界线树站点亮星">
+            {treeStars.map((st) => (
+              <a
+                key={st.portal.id}
+                href={st.portal.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`wl3d-tree-star-hitbox ${
+                  miniWindow?.phase === 'open' && miniWindow.stationNum === st.stationNum
+                    ? 'wl3d-tree-star-hitbox--active'
+                    : ''
+                }`}
+                style={{
+                  left: `${st.x}px`,
+                  top: `${st.y}px`,
+                }}
+                onPointerDown={(e) => {
+                  lastStarPointerTypeRef.current = e.pointerType || 'mouse';
+                }}
+                onMouseEnter={() => {
+                  const isMobileEnv =
+                    typeof window !== 'undefined' &&
+                    (window.innerWidth <= 768 ||
+                      window.matchMedia('(hover: none), (pointer: coarse)').matches);
+                  if (isMobileEnv || lastStarPointerTypeRef.current === 'touch') return;
+                  openMiniWindow(st, false);
+                }}
+                onFocus={() => {
+                  openMiniWindow(st, false);
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const isMobileTap =
+                    typeof window !== 'undefined' &&
+                    (window.innerWidth <= 768 ||
+                      window.matchMedia('(hover: none), (pointer: coarse)').matches ||
+                      lastStarPointerTypeRef.current === 'touch');
+                  // 手机/触屏端：点击亮星仅展示/切换果冻小窗预览，点击小窗本体才进入对应网站
+                  if (isMobileTap) {
+                    e.preventDefault();
+                    openMiniWindow(st, true);
+                    return;
+                  }
+                  handleOpenPortalSite(st.portal);
+                }}
+                aria-label={`访问 ${st.portal.title}（${st.portal.code}）`}
+              />
+            ))}
+          </div>
       )}
 
       {/* Lusion-Inspired Elastic Crystal-Jelly Mini-Window on Star Proximity */}
