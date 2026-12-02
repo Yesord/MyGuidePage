@@ -1,7 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PORTALS, type PortalItem } from '../data/portals';
+import { ArrowUpRight, X } from 'lucide-react';
+import { formatPortalHost, PORTALS, type PortalItem } from '../data/portals';
 import { PortalCard } from './PortalCard';
 import { AdaptiveFramePacer, dampLerp } from '../utils/framePacer';
+import {
+  getTreeColorByHeight,
+  getTreeTrunkPoint,
+  projectTreePoint,
+  sampleAmbientTwigPoint,
+  sampleTreeBranchPoint,
+  TREE_AMBIENT_TWIGS,
+  TREE_STATION_SPECS,
+} from '../utils/worldlineTree';
 import './Worldline3DStage.css';
 
 export type WorldlineField = 'origin' | 'alpha' | 'beta' | 'gamma';
@@ -42,7 +52,13 @@ interface Worldline3DStageProps {
 }
 
 const STATION_SPACING = 360;
-const MAX_WORLD_Z = PORTALS.length * STATION_SPACING;
+const LAST_STATION_Z = PORTALS.length * STATION_SPACING;
+/** 终点之后翻转至仰视「世界线树」全览视角的 3D 镜头翻转跨度 */
+const TREE_FLIP_SPAN = 480;
+const TREE_VIEW_Z = LAST_STATION_Z + TREE_FLIP_SPAN;
+const MAX_WORLD_Z = TREE_VIEW_Z;
+/** 仰视世界线树下鼠标靠近亮星弹出小页面的感应半径（px） */
+const TREE_STAR_HOVER_RADIUS = 48;
 /** 近站磁吸阈值：停在距离某站点（或原点）±95 单位内自动柔和吸附，超出则自由停驻中途 */
 const SNAP_THRESHOLD = 95;
 /** 站点卡片从光点展开与实景背景连续显隐的 3D 感应半径 */
@@ -112,12 +128,39 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function computeTelemetryFromZ(extZ: number, instVelocity: number): WorldlineTelemetry {
+function computeTelemetryFromZ(
+  extZ: number,
+  instVelocity: number,
+  hoveredTreeStation: number | null = null
+): WorldlineTelemetry {
   const clamped = Math.max(0, Math.min(MAX_WORLD_Z, extZ));
-  const continuousIndex = clamped / STATION_SPACING;
-  const field = getFieldByZ(clamped);
+  const continuousIndex = Math.min(PORTALS.length, clamped / STATION_SPACING);
+  const field = getFieldByZ(Math.min(LAST_STATION_Z, clamped));
   const isMoving = instVelocity >= 0.45;
   const speedNorm = Math.min(1, instVelocity / 24);
+
+  // Upward-looking Worldline Tree view: lock onto hovered star's exact divergence (or final station when idle)
+  if (clamped >= LAST_STATION_Z + 28) {
+    const activeNum =
+      hoveredTreeStation && hoveredTreeStation >= 1 && hoveredTreeStation <= PORTALS.length
+        ? hoveredTreeStation
+        : PORTALS.length;
+    const portal = PORTALS[activeNum - 1];
+    const exactMicros = STATION_DIVERGENCE_MICROS[activeNum];
+    return {
+      stationIndex: activeNum,
+      field: portal.branch,
+      divergence: portal.divergence,
+      rangeMinMicros: exactMicros,
+      rangeMaxMicros: exactMicros,
+      baseMicros: exactMicros,
+      isSettledAtStation: true,
+      isMoving: false,
+      speedNorm: 0,
+      accent: portal.accent,
+      continuousIndex: PORTALS.length,
+    };
+  }
 
   // Settled cleanly at ORIGIN
   if (clamped <= 22 && instVelocity < 1.6) {
@@ -237,6 +280,45 @@ interface ProjectedBeacon {
   screenY: number;
   scale: number;
   opacity: number;
+}
+
+interface ProjectedTreeStar {
+  stationNum: number;
+  portal: PortalItem;
+  x: number;
+  y: number;
+  scale: number;
+}
+
+const TREE_STATUS_LABEL: Record<PortalItem['status'], string> = {
+  online: '在线',
+  subsite: '内置子站',
+  wip: '构筑中',
+};
+
+function getTreeMiniPageLayout(starX: number, starY: number, vw: number, vh: number) {
+  const isMobile = vw <= 680;
+  const popupW = isMobile ? Math.min(284, vw - 32) : 272;
+  const popupH = isMobile ? 222 : 216;
+
+  if (isMobile) {
+    const left = Math.round((vw - popupW) * 0.5);
+    const openAbove = starY > vh * 0.46;
+    const rawTop = openAbove ? starY - popupH - 22 : starY + 24;
+    const top = Math.round(Math.max(66, Math.min(vh - 114 - popupH, rawTop)));
+    const edgeX = Math.max(left + 26, Math.min(left + popupW - 26, starX));
+    const edgeY = top + popupH < starY ? top + popupH : top;
+    return { left, top, width: popupW, edgeX, edgeY };
+  }
+
+  // Open OUTWARD away from the tree trunk into the wide starry sky so the Worldline Tree stays unobstructed!
+  const openRight = starX >= vw * 0.5;
+  const rawLeft = openRight ? starX + 28 : starX - 28 - popupW;
+  const left = Math.round(Math.max(22, Math.min(vw - popupW - 38, rawLeft)));
+  const top = Math.round(Math.max(24, Math.min(vh - 118 - popupH, starY - popupH * 0.45)));
+  const edgeX = left > starX ? left : left + popupW;
+  const edgeY = Math.max(top + 22, Math.min(top + popupH - 22, starY));
+  return { left, top, width: popupW, edgeX, edgeY };
 }
 
 function createGlowSprite(coreColor: string, midColor: string, softBokeh = false): HTMLCanvasElement {
@@ -423,8 +505,10 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   const isScrubbingRef = useRef(false);
 
   const pointerRef = useRef({ x: 0, y: 0 });
+  const pointerPxRef = useRef({ x: -9999, y: -9999, active: false });
   const targetZRef = useRef(0);
   const extendedZRef = useRef(0);
+  const lastScrollDirRef = useRef<1 | -1>(1);
   const smoothVelRef = useRef(0);
   const camRollRef = useRef(0);
   const camPosRef = useRef({ x: 0, y: 40, z: -CAMERA_OFFSET_Z });
@@ -451,9 +535,20 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     y: number;
     visible: boolean;
   } | null>(null);
+  const [isTreeViewActive, setIsTreeViewActive] = useState(false);
+  const [treeStars, setTreeStars] = useState<ProjectedTreeStar[]>([]);
+  const [hoveredTreeStation, setHoveredTreeStation] = useState<number | null>(null);
+  const [hoveredTreeStarPos, setHoveredTreeStarPos] = useState<{ x: number; y: number } | null>(null);
   const [launchFlashColor, setLaunchFlashColor] = useState<string | null>(null);
   const [fieldShiftPulse, setFieldShiftPulse] = useState(false);
   const fieldShiftTimerRef = useRef<number | null>(null);
+
+  const isTreeViewRef = useRef(false);
+  const hoveredTreeStationRef = useRef<number | null>(null);
+  const isPointerOverMiniPageRef = useRef(false);
+  const miniPageCloseTimerRef = useRef<number | null>(null);
+  const treeStarsRef = useRef<ProjectedTreeStar[]>([]);
+  const hoverLockedByTapRef = useRef(false);
 
   const liveRef = useRef({
     isCharged,
@@ -560,8 +655,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   }, [isReturning]);
 
   // Proximity Magnetic Snap scheduler:
-  // After scrolling settles for 210ms, snap ONLY if within ±SNAP_THRESHOLD of a station/origin;
-  // otherwise remain peacefully stopped midway in 3D space!
+  // - 0..LAST_STATION_Z: snaps ONLY if within ±SNAP_THRESHOLD of a station/origin; otherwise stays paused mid-space!
+  // - LAST_STATION_Z..TREE_VIEW_Z: smoothly commits into full Upward-Looking Worldline Tree View or back to EX-04.
   const scheduleProximitySnap = () => {
     if (snapTimerRef.current) window.clearTimeout(snapTimerRef.current);
     snapTimerRef.current = window.setTimeout(() => {
@@ -571,6 +666,16 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       }
 
       const curZ = targetZRef.current;
+
+      if (curZ > LAST_STATION_Z) {
+        const shouldCommitTree =
+          lastScrollDirRef.current > 0
+            ? curZ >= LAST_STATION_Z + 110
+            : curZ >= TREE_VIEW_Z - 95;
+        targetZRef.current = shouldCommitTree ? TREE_VIEW_Z : LAST_STATION_Z;
+        return;
+      }
+
       const nearestIdx = Math.max(0, Math.min(PORTALS.length, Math.round(curZ / STATION_SPACING)));
       const nearestZ = nearestIdx * STATION_SPACING;
       const dist = Math.abs(curZ - nearestZ);
@@ -604,6 +709,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
       // Continuous free movement (stops anywhere in mid-space!)
       const deltaZ = event.deltaY * 0.92;
+      if (deltaZ > 0) lastScrollDirRef.current = 1;
+      else if (deltaZ < 0) lastScrollDirRef.current = -1;
 
       // When resting at ORIGIN (0), upward scroll pressure smoothly retreats to the Planar Bridge portal
       if (deltaZ < 0 && targetZRef.current <= 2 && extendedZRef.current <= 18) {
@@ -641,19 +748,30 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const tag = (document.activeElement?.tagName ?? '').toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
 
-      const curStation = Math.round(targetZRef.current / STATION_SPACING);
       if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'PageDown') {
         event.preventDefault();
+        lastScrollDirRef.current = 1;
+        if (targetZRef.current >= LAST_STATION_Z - 40) {
+          targetZRef.current = TREE_VIEW_Z;
+          return;
+        }
+        const curStation = Math.round(targetZRef.current / STATION_SPACING);
         const nextIdx = Math.min(PORTALS.length, curStation + 1);
         targetZRef.current = nextIdx * STATION_SPACING;
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.key === 'PageUp') {
         event.preventDefault();
+        lastScrollDirRef.current = -1;
+        if (targetZRef.current > LAST_STATION_Z + 80) {
+          targetZRef.current = LAST_STATION_Z;
+          return;
+        }
         if (targetZRef.current <= 4 && extendedZRef.current <= 18) {
           if (performance.now() - originArrivedAtRef.current > 360) {
             liveRef.current.onReturnToPortal();
           }
           return;
         }
+        const curStation = Math.min(PORTALS.length, Math.round(targetZRef.current / STATION_SPACING));
         const prevIdx = Math.max(0, curStation - 1);
         targetZRef.current = prevIdx * STATION_SPACING;
         if (prevIdx === 0) originArrivedAtRef.current = performance.now();
@@ -666,7 +784,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         target?.closest('[role="dialog"]') ||
           target?.closest('.settings-popover') ||
           target?.closest('.floating-settings-root') ||
-          target?.closest('.wl3d-scroll-rail')
+          target?.closest('.wl3d-scroll-rail') ||
+          target?.closest('.wl3d-tree-minipage')
       );
       if (event.touches[0]) lastTouchY = event.touches[0].clientY;
     };
@@ -685,6 +804,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const curY = event.touches[0].clientY;
       const dy = lastTouchY - curY;
       lastTouchY = curY;
+      if (dy > 0) lastScrollDirRef.current = 1;
+      else if (dy < 0) lastScrollDirRef.current = -1;
 
       if (dy < 0 && targetZRef.current <= 2 && extendedZRef.current <= 18) {
         if (performance.now() - originArrivedAtRef.current > 400) {
@@ -817,6 +938,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     let uiSyncTick = 0;
     let lastBeaconsSig = '';
     let lastOriginSig = '';
+    let lastTreeStarsSig = '';
     const pacer = new AdaptiveFramePacer(performance.now());
 
     const project = (wx: number, wy: number, wz: number): ProjectedPt | null => {
@@ -885,8 +1007,33 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const instVelocity = Math.abs(signedVel);
       const warpFactor = Math.min(1, instVelocity / 30 + retP * 0.9);
 
+      // Continuous 3D flip morph past EX-04 into the Upward-Looking Worldline Tree (0 = tunnel, 1 =仰视世界线树)
+      const rawTreeMorph = returning
+        ? 0
+        : Math.max(0, Math.min(1, (extZ - LAST_STATION_Z) / TREE_FLIP_SPAN));
+      const treeMorph =
+        rawTreeMorph * rawTreeMorph * rawTreeMorph * (rawTreeMorph * (rawTreeMorph * 6 - 15) + 10);
+      const treeFlipBell = Math.sin(treeMorph * Math.PI);
+      const tunnelKeep = Math.max(0, 1 - treeMorph * 1.55);
+
+      const treeActiveNow = treeMorph >= 0.72 && !returning;
+      if (treeActiveNow !== isTreeViewRef.current) {
+        isTreeViewRef.current = treeActiveNow;
+        setIsTreeViewActive(treeActiveNow);
+        if (!treeActiveNow) {
+          if (miniPageCloseTimerRef.current) {
+            window.clearTimeout(miniPageCloseTimerRef.current);
+            miniPageCloseTimerRef.current = null;
+          }
+          hoveredTreeStationRef.current = null;
+          hoverLockedByTapRef.current = false;
+          setHoveredTreeStation(null);
+          setHoveredTreeStarPos(null);
+        }
+      }
+
       // Detect Major Worldline Attractor Field Breach (origin <-> alpha <-> beta <-> gamma)
-      const currentField = getFieldByZ(extZ);
+      const currentField = getFieldByZ(Math.min(LAST_STATION_Z, extZ));
       if (!returning && currentField !== lastFieldRef.current) {
         lastFieldRef.current = currentField;
         if (charged) {
@@ -910,27 +1057,36 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const shiftWave = fieldShiftWaveRef.current;
 
       smoothVelRef.current += (signedVel - smoothVelRef.current) * dampLerp(0.14, dtScale);
-      const curveTurn = getSpinePoint(extZ + 24).x - getSpinePoint(extZ - 24).x;
+      const spineZ = Math.min(LAST_STATION_Z, extZ);
+      const curveTurn = getSpinePoint(spineZ + 24).x - getSpinePoint(spineZ - 24).x;
       const desiredRoll = charged
-        ? Math.max(-0.052, Math.min(0.052, smoothVelRef.current * curveTurn * 0.00022))
+        ? Math.max(-0.052, Math.min(0.052, smoothVelRef.current * curveTurn * 0.00022)) *
+          (1 - treeMorph)
         : 0;
       camRollRef.current += (desiredRoll - camRollRef.current) * dampLerp(0.1, dtScale);
 
       const desiredFov =
-        BASE_FOV + warpFactor * 92 + retBell * 96 + enterBell * 72 + shiftWave * 58;
+        BASE_FOV +
+        warpFactor * 92 +
+        retBell * 96 +
+        enterBell * 72 +
+        treeFlipBell * 90 +
+        shiftWave * 58;
       dynamicFovRef.current += (desiredFov - dynamicFovRef.current) * dampLerp(0.1, dtScale);
 
       // Compute continuous station proximity presence (drives optical star-point unfold & backdrop fade!)
-      const continuousIdx = extZ / STATION_SPACING;
+      const continuousIdx = Math.min(PORTALS.length, extZ / STATION_SPACING);
       const closestStation = Math.max(1, Math.min(PORTALS.length, Math.round(continuousIdx)));
       const stationSignedDelta = extZ - closestStation * STATION_SPACING;
       const absStationDist = Math.abs(stationSignedDelta);
-      const rawProx = returning
-        ? 0
-        : Math.min(
-            1,
-            Math.max(0, (CARD_REVEAL_RADIUS - absStationDist) / (CARD_REVEAL_RADIUS - 20))
-          );
+      const treeCardFade = Math.max(0, 1 - rawTreeMorph * 4.2);
+      const rawProx =
+        returning || treeCardFade <= 0.01
+          ? 0
+          : Math.min(
+              1,
+              Math.max(0, (CARD_REVEAL_RADIUS - absStationDist) / (CARD_REVEAL_RADIUS - 20))
+            ) * treeCardFade;
       // Cubic smoothstep for silky unfolding straight out of the glowing 3D star-point
       const cardPresence = rawProx * rawProx * (3 - 2 * rawProx);
 
@@ -944,6 +1100,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       if (
         waterRippleRef.current &&
         (returning ||
+          rawTreeMorph > 0.12 ||
           (waterRippleRef.current.stationNum === closestStation && absStationDist > 128) ||
           (waterRippleRef.current.stationNum !== closestStation && absStationDist < 92))
       ) {
@@ -956,12 +1113,14 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         scrollThumbRef.current.style.setProperty('--scroll-ratio', ratio.toFixed(4));
       }
 
-      // Camera glides behind wavefront — smoothly dollies in during portal arrival and retreats on return!
-      const lookPoint = getSpinePoint(extZ);
+      // Camera glides behind wavefront — smoothly dollies in during portal arrival, retreats on return, and tilts up on Tree Flip!
+      const lookPoint = getSpinePoint(spineZ);
       const enterPullback = entering ? (1 - enterP) * 165 : 0;
       const desiredCamX = lookPoint.x * 0.6 + pointerRef.current.x * 42 * (1 - retP);
-      const desiredCamY = lookPoint.y * 0.4 - 22 + pointerRef.current.y * 24 * (1 - retP);
-      const desiredCamZ = extZ - CAMERA_OFFSET_Z * (1 - retP * 0.68) - enterPullback;
+      const desiredCamY =
+        lookPoint.y * 0.4 - 22 + pointerRef.current.y * 24 * (1 - retP) - treeMorph * 135;
+      const desiredCamZ =
+        spineZ - CAMERA_OFFSET_Z * (1 - retP * 0.68) - enterPullback - treeMorph * 260;
 
       const camXYRate = dampLerp(0.075, dtScale);
       const camZRate = dampLerp(returning ? 0.095 : 0.088, dtScale);
@@ -1125,33 +1284,73 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
       ctx.clearRect(0, 0, width, height);
 
-      // ==================== 1. HYPERSPACE SHUTTLE TUNNEL STREAKS ====================
-      const vanishSpine = getSpinePoint(extZ + 2200);
-      const vp = project(vanishSpine.x, vanishSpine.y - 40, extZ + 2200);
-      const vx = vp ? vp.x : width * 0.5;
-      const vy = vp ? vp.y : height * 0.44;
+      // ==================== 1. HYPERSPACE SHUTTLE TUNNEL STREAKS & SKYWARD ZENITH FLIP ====================
+      const vanishSpine = getSpinePoint(spineZ + 2200);
+      const vp = project(vanishSpine.x, vanishSpine.y - 40, spineZ + 2200);
+      const baseVx = vp ? vp.x : width * 0.5;
+      const baseVy = vp ? vp.y : height * 0.44;
+      // As the camera flips upward into仰视 Worldline Tree view, the vanishing zenith sweeps high overhead!
+      const vx = baseVx + (width * 0.5 - baseVx) * treeMorph;
+      const vy = baseVy + (height * 0.08 - baseVy) * treeMorph;
 
-      const tunnelGlow = ctx.createRadialGradient(vx, vy, 8, vx, vy, Math.max(width, height) * 0.46);
+      const tunnelGlow = ctx.createRadialGradient(vx, vy, 8, vx, vy, Math.max(width, height) * 0.52);
       tunnelGlow.addColorStop(
         0,
         warpFactor > 0.15
           ? `rgba(103, 232, 255, ${0.14 + warpFactor * 0.2})`
-          : 'rgba(103, 232, 255, 0.06)'
+          : `rgba(103, 232, 255, ${0.06 + treeMorph * 0.04})`
       );
-      tunnelGlow.addColorStop(0.45, `rgba(139, 92, 246, ${0.05 + warpFactor * 0.08})`);
+      tunnelGlow.addColorStop(0.45, `rgba(139, 92, 246, ${0.05 + warpFactor * 0.08 + treeMorph * 0.04})`);
       tunnelGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = tunnelGlow;
       ctx.fillRect(0, 0, width, height);
+
+      // Subtle warm-cyan root sanctuary glow + soft celestial crown canopy nebula behind the Worldline Tree
+      if (treeMorph > 0.05) {
+        const rootAuraY = height * (width <= 680 ? 0.8 : 0.82);
+        const rootAura = ctx.createRadialGradient(
+          width * 0.5,
+          rootAuraY,
+          8,
+          width * 0.5,
+          rootAuraY,
+          Math.max(width, height) * 0.42
+        );
+        rootAura.addColorStop(0, `rgba(103, 232, 255, ${0.13 * treeMorph})`);
+        rootAura.addColorStop(0.38, `rgba(245, 204, 132, ${0.075 * treeMorph})`);
+        rootAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = rootAura;
+        ctx.fillRect(0, 0, width, height);
+
+        // Ethereal celestial tree-canopy bloom framing the upper boughs
+        const canopyY = height * 0.32;
+        const canopyR = Math.min(width * 0.48, height * 0.46);
+        const canopyGlow = ctx.createRadialGradient(
+          width * 0.5,
+          canopyY,
+          12,
+          width * 0.5,
+          canopyY,
+          canopyR
+        );
+        canopyGlow.addColorStop(0, `rgba(164, 132, 255, ${0.095 * treeMorph})`);
+        canopyGlow.addColorStop(0.48, `rgba(103, 232, 255, ${0.055 * treeMorph})`);
+        canopyGlow.addColorStop(0.82, `rgba(245, 204, 132, ${0.025 * treeMorph})`);
+        canopyGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = canopyGlow;
+        ctx.fillRect(0, 0, width, height);
+      }
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
       const flowDir = returning ? -1 : signedVel < -2 ? -1 : 1;
       const starAdvance = charged
-        ? (3.6 + instVelocity * 2.25 + retBell * 52 + enterBell * 44) * flowDir
+        ? (3.6 * (1 - treeMorph * 0.55) + instVelocity * 2.25 + retBell * 52 + enterBell * 44) *
+          flowDir
         : 0;
       const streakStretch = charged
-        ? 14 + instVelocity * 7.5 + retBell * 115 + enterBell * 96
+        ? (14 + instVelocity * 7.5 + retBell * 115 + enterBell * 96) * (1 - treeMorph * 0.72)
         : 0;
 
       for (const st of tunnelStars) {
@@ -1214,10 +1413,10 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       ctx.restore();
 
       // ==================== 2. ETHEREAL UNEXTENDED FUTURE TRAJECTORY ====================
-      const futureStartZ = Math.max(0, extZ + 6);
-      const futureEndZ = Math.min(MAX_WORLD_Z + STATION_SPACING * 2, extZ + 2100);
+      const futureStartZ = Math.max(0, spineZ + 6);
+      const futureEndZ = Math.min(LAST_STATION_Z + STATION_SPACING * 2, spineZ + 2100);
 
-      if (futureEndZ > futureStartZ + 12 && retP < 0.7) {
+      if (futureEndZ > futureStartZ + 12 && retP < 0.7 && tunnelKeep > 0.02) {
         const futurePts: ProjectedPt[] = [];
         for (let z = futureStartZ; z <= futureEndZ; z += 24) {
           const sp = getSpinePoint(z);
@@ -1233,8 +1432,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
             futurePts[futurePts.length - 1].x,
             futurePts[futurePts.length - 1].y
           );
-          fGrad.addColorStop(0, `rgba(130, 195, 255, ${0.28 * (1 - retP)})`);
-          fGrad.addColorStop(0.5, `rgba(130, 175, 235, ${0.12 * (1 - retP)})`);
+          fGrad.addColorStop(0, `rgba(130, 195, 255, ${0.28 * (1 - retP) * tunnelKeep})`);
+          fGrad.addColorStop(0.5, `rgba(130, 175, 235, ${0.12 * (1 - retP) * tunnelKeep})`);
           fGrad.addColorStop(1, 'rgba(130, 175, 235, 0)');
           traceSmoothSpline(ctx, futurePts);
           ctx.strokeStyle = fGrad;
@@ -1250,8 +1449,11 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const originPt = project(originSpine.x, originSpine.y, 0);
       let nextOriginScreen: { x: number; y: number; visible: boolean } | null = null;
 
-      if (originPt && originPt.dz < 1800) {
-        const oFade = Math.min(1, (1800 - originPt.dz) / 800) * Math.min(1, (originPt.dz - 24) / 70);
+      if (originPt && originPt.dz < 1800 && tunnelKeep > 0.02) {
+        const oFade =
+          Math.min(1, (1800 - originPt.dz) / 800) *
+          Math.min(1, (originPt.dz - 24) / 70) *
+          tunnelKeep;
         const isAtOrigin = extZ <= SNAP_THRESHOLD;
         const breathe = (1 + 0.1 * Math.sin(time * 2.2)) * (1 + retP * 2.6);
 
@@ -1283,9 +1485,9 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
       // ==================== 4. SEAMLESS GAUSSIAN VOLUMETRIC 3D WORLDLINE ====================
       const visStartZ = Math.max(0, camPosRef.current.z + 32);
-      const visEndZ = Math.max(visStartZ, extZ);
+      const visEndZ = Math.max(visStartZ, spineZ);
 
-      if (visEndZ > visStartZ + 6 && retP < 0.85) {
+      if (visEndZ > visStartZ + 6 && retP < 0.85 && tunnelKeep > 0.02) {
         const silkConfigs = [
           { ampX: 26, ampY: 15, freq: 0.0082, phase: 0, color: '#67e8ff', alpha: 0.34, width: 0.9 },
           { ampX: 32, ampY: 17, freq: 0.007, phase: 2.15, color: '#f5cc84', alpha: 0.28, width: 0.8 },
@@ -1316,7 +1518,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
               silkPts[silkPts.length - 1].x,
               silkPts[silkPts.length - 1].y
             );
-            const a = silk.alpha * (1 - retP);
+            const a = silk.alpha * (1 - retP) * tunnelKeep;
             sGrad.addColorStop(0, hexToRgba(silk.color, 0));
             sGrad.addColorStop(0.16, hexToRgba(silk.color, a));
             sGrad.addColorStop(0.84, hexToRgba(silk.color, a));
@@ -1341,7 +1543,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
         if (spinePts.length >= 2) {
           drawSeamlessEnergyBeam(ctx, spinePts, getBranchColorByZ(visEndZ), {
-            baseAlpha: 0.96 * (1 - retP),
+            baseAlpha: 0.96 * (1 - retP) * tunnelKeep,
             coreWidth: 1.55,
             glowScale: 1.05,
           });
@@ -1370,7 +1572,11 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           );
           if (!mp) continue;
 
-          const alpha = Math.sin(p.t * Math.PI) * (0.55 + 0.45 * Math.sin(time * p.twinkleSpeed + p.phase)) * (1 - retP);
+          const alpha =
+            Math.sin(p.t * Math.PI) *
+            (0.55 + 0.45 * Math.sin(time * p.twinkleSpeed + p.phase)) *
+            (1 - retP) *
+            tunnelKeep;
           if (alpha < 0.02) continue;
 
           if (p.tier === 'bokeh') {
@@ -1438,8 +1644,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
             tipProj.x,
             tipProj.y,
             Math.max(8, 16 * tipProj.scale),
-            getBranchColorByZ(extZ),
-            0.96 * (1 - retP),
+            getBranchColorByZ(visEndZ),
+            0.96 * (1 - retP) * tunnelKeep,
             1.1 + warpFactor * 0.42
           );
         }
@@ -1448,112 +1654,532 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       // ==================== 5. SEAMLESS TANGENT-BLENDED 3D BRANCHES & NODES ====================
       const nextBeacons: ProjectedBeacon[] = [];
 
-      for (let i = 0; i < PORTALS.length; i++) {
-        const stationNum = i + 1;
-        const portal = PORTALS[i];
-        const st = getStationWorldPos(stationNum);
-        const isReached = extZ >= st.z - 52;
-        const distFromExt = Math.abs(extZ - st.z);
-        const localHighlight = Math.max(0, 1 - distFromExt / CARD_REVEAL_RADIUS);
+      if (tunnelKeep > 0.02) {
+        for (let i = 0; i < PORTALS.length; i++) {
+          const stationNum = i + 1;
+          const portal = PORTALS[i];
+          const st = getStationWorldPos(stationNum);
+          const isReached = extZ >= st.z - 52;
+          const distFromExt = Math.abs(extZ - st.z);
+          const localHighlight = Math.max(0, 1 - distFromExt / CARD_REVEAL_RADIUS);
 
-        const nodePt = project(st.x, st.y, st.z);
-        if (!nodePt || nodePt.dz > 2350) continue;
+          const nodePt = project(st.x, st.y, st.z);
+          if (!nodePt || nodePt.dz > 2350) continue;
 
-        const depthFade =
-          Math.min(1, (2350 - nodePt.dz) / 880) *
-          Math.min(1, (nodePt.dz - 28) / 96) *
-          (1 - retP);
+          const depthFade =
+            Math.min(1, (2350 - nodePt.dz) / 880) *
+            Math.min(1, (nodePt.dz - 28) / 96) *
+            (1 - retP) *
+            tunnelKeep;
 
-        const branchSpanZ = 240;
-        const branchStartZ = Math.max(0, st.z - branchSpanZ);
-        const branchPts: ProjectedPt[] = [];
+          const branchSpanZ = 240;
+          const branchStartZ = Math.max(0, st.z - branchSpanZ);
+          const branchPts: ProjectedPt[] = [];
 
-        for (let step = 0; step <= 36; step++) {
-          const f = step / 36;
-          const ease = f * f * f * (f * (f * 6 - 15) + 10);
-          const cz = branchStartZ + (st.z - branchStartZ) * f;
-          const sp = getSpinePoint(cz);
-          const cx = sp.x + (st.x - sp.x) * ease;
-          const cy = sp.y + (st.y - sp.y) * ease;
-          const cp = project(cx, cy, cz);
-          if (cp) branchPts.push(cp);
+          for (let step = 0; step <= 36; step++) {
+            const f = step / 36;
+            const ease = f * f * f * (f * (f * 6 - 15) + 10);
+            const cz = branchStartZ + (st.z - branchStartZ) * f;
+            const sp = getSpinePoint(cz);
+            const cx = sp.x + (st.x - sp.x) * ease;
+            const cy = sp.y + (st.y - sp.y) * ease;
+            const cp = project(cx, cy, cz);
+            if (cp) branchPts.push(cp);
+          }
+
+          if (branchPts.length >= 2) {
+            if (isReached) {
+              const bStrength = 0.28 + localHighlight * 0.68;
+              drawSeamlessEnergyBeam(ctx, branchPts, portal.accent, {
+                baseAlpha: bStrength * depthFade,
+                coreWidth: 0.7 + localHighlight * 0.6,
+                glowScale: 0.48 + localHighlight * 0.4,
+                fadeStart: true,
+                fadeEnd: false,
+              });
+
+              if (localHighlight > 0.35 && charged) {
+                const pFrac = (time * 0.72) % 1;
+                const pIdx = Math.floor(pFrac * (branchPts.length - 1));
+                const sparkPt = branchPts[pIdx];
+                if (sparkPt) {
+                  drawOpticalStarFlare(
+                    ctx,
+                    sparkPt.x,
+                    sparkPt.y,
+                    5.2,
+                    portal.accent,
+                    Math.sin(pFrac * Math.PI) * localHighlight * 0.9 * tunnelKeep,
+                    0.72
+                  );
+                }
+              }
+            } else {
+              ctx.save();
+              const uGrad = ctx.createLinearGradient(
+                branchPts[0].x,
+                branchPts[0].y,
+                branchPts[branchPts.length - 1].x,
+                branchPts[branchPts.length - 1].y
+              );
+              uGrad.addColorStop(0, 'rgba(148, 182, 232, 0)');
+              uGrad.addColorStop(0.35, `rgba(148, 182, 232, ${0.18 * depthFade})`);
+              uGrad.addColorStop(1, `rgba(148, 182, 232, ${0.12 * depthFade})`);
+              traceSmoothSpline(ctx, branchPts);
+              ctx.strokeStyle = uGrad;
+              ctx.lineWidth = 0.8;
+              ctx.setLineDash([2.5, 9]);
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+
+          drawOpticalStarFlare(
+            ctx,
+            nodePt.x,
+            nodePt.y,
+            Math.max(3.8, (4.6 + localHighlight * 6.8 + (isReached ? 1.8 : 0)) * nodePt.scale),
+            isReached ? portal.accent : '#88b4eb',
+            depthFade * (0.48 + localHighlight * 0.52),
+            0.7 + localHighlight * 0.45
+          );
+
+          if (
+            !isReached &&
+            !returning &&
+            nodePt.dz < 1850 &&
+            nodePt.x > 42 &&
+            nodePt.x < width - 42 &&
+            nodePt.y > 46 &&
+            nodePt.y < height - 120
+          ) {
+            nextBeacons.push({
+              stationNum,
+              portal,
+              screenX: nodePt.x,
+              screenY: nodePt.y,
+              scale: Math.max(0.64, Math.min(1.04, nodePt.scale)),
+              opacity: depthFade,
+            });
+          }
+        }
+      }
+
+      // ==================== 5.5 UPWARD-LOOKING 3D WORLDLINE TREE & ASCENDING ROOT PULSES ====================
+      const nextTreeStars: ProjectedTreeStar[] = [];
+
+      if (treeMorph > 0.01 && !returning) {
+        const treeAlpha = Math.min(1, Math.pow(treeMorph, 0.72) * 1.15);
+        // Real 3D X-axis pitch flip around root pivot: -0.95 rad (flat forward) -> 0 rad (soaring仰视 tree!)
+        const flipPitch = (1 - treeMorph) * -0.95;
+        const flipFovBoost = treeFlipBell * 75;
+        const ptrX = pointerRef.current.x * treeMorph;
+        const ptrY = pointerRef.current.y * treeMorph;
+
+        const projTree = (pt: { x: number; y: number; z: number }) =>
+          projectTreePoint(pt, width, height, ptrX, ptrY, flipFovBoost, flipPitch);
+
+        // 4 staggered continuous ascending pulse waves rising from Root (h=0) -> Crown Apex (h=1)
+        const pulseCount = 4;
+        const activePulses: number[] = [];
+        for (let k = 0; k < pulseCount; k++) {
+          const pH = charged ? (time * 0.24 + k / pulseCount) % 1 : 0.35;
+          activePulses.push(pH);
         }
 
-        if (branchPts.length >= 2) {
-          if (isReached) {
-            const bStrength = 0.28 + localHighlight * 0.68;
-            drawSeamlessEnergyBeam(ctx, branchPts, portal.accent, {
-              baseAlpha: bStrength * depthFade,
-              coreWidth: 0.7 + localHighlight * 0.6,
-              glowScale: 0.48 + localHighlight * 0.4,
-              fadeStart: true,
-              fadeEnd: false,
-            });
-
-            if (localHighlight > 0.35 && charged) {
-              const pFrac = (time * 0.72) % 1;
-              const pIdx = Math.floor(pFrac * (branchPts.length - 1));
-              const sparkPt = branchPts[pIdx];
-              if (sparkPt) {
-                drawOpticalStarFlare(
-                  ctx,
-                  sparkPt.x,
-                  sparkPt.y,
-                  5.2,
-                  portal.accent,
-                  Math.sin(pFrac * Math.PI) * localHighlight * 0.9,
-                  0.72
-                );
-              }
+        // 1) Delicate ambient root tendrils & sweeping secondary canopy filigree boughs
+        const twigAlpha = Math.max(0, (treeMorph - 0.16) / 0.84) * 0.46;
+        if (twigAlpha > 0.01) {
+          for (const twig of TREE_AMBIENT_TWIGS) {
+            const tPts: ProjectedPt[] = [];
+            for (let s = 0; s <= 16; s++) {
+              tPts.push(projTree(sampleAmbientTwigPoint(twig, s / 16)));
             }
-          } else {
-            ctx.save();
-            const uGrad = ctx.createLinearGradient(
-              branchPts[0].x,
-              branchPts[0].y,
-              branchPts[branchPts.length - 1].x,
-              branchPts[branchPts.length - 1].y
+            if (tPts.length >= 2) {
+              drawSeamlessEnergyBeam(ctx, tPts, twig.color, {
+                baseAlpha: twig.isRoot ? twigAlpha * 1.15 : twigAlpha * 0.85,
+                coreWidth: twig.isRoot ? 0.95 : 0.6,
+                glowScale: twig.isRoot ? 0.65 : 0.42,
+                fadeStart: false,
+                fadeEnd: true,
+              });
+            }
+          }
+        }
+
+        // 2) Main soaring braided 3D trunk in 3 energy bands (α cyan -> β violet -> γ gold)
+        const trunkSamples = 64;
+        const trunkPts: ProjectedPt[] = [];
+        for (let s = 0; s <= trunkSamples; s++) {
+          trunkPts.push(projTree(getTreeTrunkPoint(s / trunkSamples)));
+        }
+
+        // Braided lower-trunk root fibers tapering upward into the canopy (gives stately tree-trunk mass!)
+        const trunkRibs = [
+          { offset: -11, phase: 0.4, color: '#67e8ff', alpha: 0.56 },
+          { offset: 11, phase: 3.5, color: '#f5cc84', alpha: 0.48 },
+        ];
+        for (const rib of trunkRibs) {
+          const rPts: ProjectedPt[] = [];
+          for (let s = 0; s <= 44; s++) {
+            const h = (s / 44) * 0.82;
+            const tp = getTreeTrunkPoint(h);
+            const taper = Math.pow(1 - h / 0.82, 1.45);
+            const twist = Math.sin(h * Math.PI * 3.2 + rib.phase) * 0.35 + 1;
+            rPts.push(
+              projTree({
+                x: tp.x + rib.offset * taper * twist,
+                y: tp.y,
+                z: tp.z + Math.cos(h * Math.PI * 3.2 + rib.phase) * 6 * taper,
+              })
             );
-            uGrad.addColorStop(0, 'rgba(148, 182, 232, 0)');
-            uGrad.addColorStop(0.35, `rgba(148, 182, 232, ${0.18 * depthFade})`);
-            uGrad.addColorStop(1, `rgba(148, 182, 232, ${0.12 * depthFade})`);
-            traceSmoothSpline(ctx, branchPts);
-            ctx.strokeStyle = uGrad;
-            ctx.lineWidth = 0.8;
-            ctx.setLineDash([2.5, 9]);
+          }
+          if (rPts.length >= 2) {
+            drawSeamlessEnergyBeam(ctx, rPts, rib.color, {
+              baseAlpha: rib.alpha * treeAlpha,
+              coreWidth: 1.05,
+              glowScale: 0.65,
+              fadeStart: false,
+              fadeEnd: true,
+            });
+          }
+        }
+
+        const trunkBands: Array<{ start: number; end: number; color: string; coreW: number }> = [
+          { start: 0, end: 26, color: '#67e8ff', coreW: 2.6 },
+          { start: 24, end: 46, color: '#b388ff', coreW: 1.9 },
+          { start: 44, end: trunkSamples, color: '#f5cc84', coreW: 1.35 },
+        ];
+        for (const band of trunkBands) {
+          const slice = trunkPts.slice(band.start, band.end + 1);
+          if (slice.length >= 2) {
+            drawSeamlessEnergyBeam(ctx, slice, band.color, {
+              baseAlpha: 0.9 * treeAlpha,
+              coreWidth: band.coreW,
+              glowScale: 1.05,
+              fadeStart: band.start > 0,
+              fadeEnd: band.end < trunkSamples,
+            });
+          }
+        }
+
+        // Subtle helical aether silk filaments gently ascending around the luminous trunk
+        const treeSilks = [
+          { phase: 0, amp: 22, color: '#67e8ff', alpha: 0.34 },
+          { phase: Math.PI, amp: 20, color: '#f5cc84', alpha: 0.28 },
+        ];
+        for (const silk of treeSilks) {
+          const sPts: Array<{ x: number; y: number }> = [];
+          for (let s = 0; s <= 40; s++) {
+            const h = s / 40;
+            const tp = getTreeTrunkPoint(h);
+            const env = Math.sin(h * Math.PI) * (1 - h * 0.35);
+            const ang = h * Math.PI * 5 - time * 1.45 + silk.phase;
+            const proj = projTree({
+              x: tp.x + Math.cos(ang) * silk.amp * env,
+              y: tp.y,
+              z: tp.z + Math.sin(ang) * silk.amp * 0.55 * env,
+            });
+            sPts.push({ x: proj.x, y: proj.y });
+          }
+          if (sPts.length >= 2) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const g = ctx.createLinearGradient(
+              sPts[0].x,
+              sPts[0].y,
+              sPts[sPts.length - 1].x,
+              sPts[sPts.length - 1].y
+            );
+            g.addColorStop(0, hexToRgba(silk.color, 0));
+            g.addColorStop(0.25, hexToRgba(silk.color, silk.alpha * treeAlpha));
+            g.addColorStop(0.75, hexToRgba(silk.color, silk.alpha * 0.8 * treeAlpha));
+            g.addColorStop(1, hexToRgba(silk.color, 0));
+            traceSmoothSpline(ctx, sPts);
+            ctx.strokeStyle = g;
+            ctx.lineWidth = 0.85;
             ctx.stroke();
             ctx.restore();
           }
         }
 
-        drawOpticalStarFlare(
-          ctx,
-          nodePt.x,
-          nodePt.y,
-          Math.max(3.8, (4.6 + localHighlight * 6.8 + (isReached ? 1.8 : 0)) * nodePt.scale),
-          isReached ? portal.accent : '#88b4eb',
-          depthFade * (0.48 + localHighlight * 0.52),
-          0.7 + localHighlight * 0.45
-        );
+        // 3) Glowing Root Nexus Heart + Expanding Root Pulse Rings at base (h = 0)
+        const rootPt = trunkPts[0];
+        if (rootPt) {
+          const rootPulseWave = (time * 0.96) % 1;
+          const rootBreathe = 1 + 0.14 * Math.sin(time * 2.8);
 
-        if (
-          !isReached &&
-          !returning &&
-          nodePt.dz < 1850 &&
-          nodePt.x > 42 &&
-          nodePt.x < width - 42 &&
-          nodePt.y > 46 &&
-          nodePt.y < height - 120
-        ) {
-          nextBeacons.push({
-            stationNum,
+          // Expanding root-pulse shock rings climbing upward from root base
+          if (charged) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            for (let rIdx = 0; rIdx < 2; rIdx++) {
+              const rp = (rootPulseWave + rIdx * 0.5) % 1;
+              const rr = (10 + Math.pow(rp, 0.72) * 56) * rootPt.scale;
+              const ra = (1 - rp) * 0.46 * treeAlpha;
+              ctx.beginPath();
+              ctx.ellipse(rootPt.x, rootPt.y, rr, rr * 0.42, 0, 0, Math.PI * 2);
+              ctx.strokeStyle = hexToRgba(rIdx === 0 ? '#67e8ff' : '#f5cc84', ra);
+              ctx.lineWidth = 1.6 * (1 - rp * 0.5);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          drawOpticalStarFlare(
+            ctx,
+            rootPt.x,
+            rootPt.y,
+            Math.max(11, 15 * rootPt.scale),
+            '#f5cc84',
+            0.94 * treeAlpha,
+            1.15 * rootBreathe
+          );
+          drawOpticalStarFlare(
+            ctx,
+            rootPt.x,
+            rootPt.y,
+            Math.max(7, 9.5 * rootPt.scale),
+            '#67e8ff',
+            0.98 * treeAlpha,
+            0.95 * rootBreathe
+          );
+        }
+
+        // 4) Ascending Energy Pulses surging continuously UP the main trunk from Root -> Crown!
+        if (charged) {
+          for (const pH of activePulses) {
+            const tailStartH = Math.max(0, pH - 0.13);
+            const idxStart = Math.max(0, Math.floor(tailStartH * trunkSamples));
+            const idxEnd = Math.min(trunkSamples, Math.ceil(pH * trunkSamples));
+            const pulseSeg = trunkPts.slice(idxStart, idxEnd + 1);
+            const pColor = getTreeColorByHeight(pH);
+            const envAlpha = Math.sin(Math.min(1, pH) * Math.PI) * 0.95 + 0.15;
+
+            if (pulseSeg.length >= 2) {
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              const pGrad = ctx.createLinearGradient(
+                pulseSeg[0].x,
+                pulseSeg[0].y,
+                pulseSeg[pulseSeg.length - 1].x,
+                pulseSeg[pulseSeg.length - 1].y
+              );
+              pGrad.addColorStop(0, hexToRgba(pColor, 0));
+              pGrad.addColorStop(0.65, hexToRgba(pColor, 0.52 * envAlpha * treeAlpha));
+              pGrad.addColorStop(1, `rgba(255, 255, 255, ${0.95 * envAlpha * treeAlpha})`);
+
+              traceSmoothSpline(ctx, pulseSeg);
+              ctx.strokeStyle = hexToRgba(pColor, 0.24 * envAlpha * treeAlpha);
+              ctx.lineWidth = 10;
+              ctx.lineCap = 'round';
+              ctx.stroke();
+
+              ctx.strokeStyle = pGrad;
+              ctx.lineWidth = 2.6;
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            const headPt = projTree(getTreeTrunkPoint(pH));
+            drawOpticalStarFlare(
+              ctx,
+              headPt.x,
+              headPt.y,
+              Math.max(6, 9.5 * headPt.scale),
+              pColor,
+              Math.min(1, envAlpha) * treeAlpha,
+              1.08
+            );
+          }
+        }
+
+        // 5) 13 Curved Boughs, Synchronized Branch Pulses & Radiant Bright Stars!
+        const activeHoverNum = hoveredTreeStationRef.current;
+        for (const spec of TREE_STATION_SPECS) {
+          const portal = PORTALS[spec.stationNum - 1];
+          if (!portal) continue;
+          const isHovered = activeHoverNum === spec.stationNum;
+
+          const boughPts: ProjectedPt[] = [];
+          const bSteps = 18;
+          for (let s = 0; s <= bSteps; s++) {
+            boughPts.push(projTree(sampleTreeBranchPoint(spec, s / bSteps)));
+          }
+          const starPt = boughPts[boughPts.length - 1];
+          if (!starPt) continue;
+
+          // Compute synchronized ascending pulse arrival along this branch
+          let starPulseBoost = 0;
+          const branchPulses: number[] = [];
+          if (charged) {
+            for (const pH of activePulses) {
+              const dt = pH - spec.forkH;
+              if (dt > 0 && dt < 0.21) {
+                const fRaw = dt / 0.21;
+                const fEase = 1 - Math.pow(1 - fRaw, 2);
+                branchPulses.push(fEase);
+              }
+              if (dt >= 0.16 && dt <= 0.34) {
+                const bell = Math.sin(((dt - 0.16) / 0.18) * Math.PI);
+                starPulseBoost = Math.max(starPulseBoost, bell);
+              }
+            }
+          }
+
+          // Curved branch beam
+          drawSeamlessEnergyBeam(ctx, boughPts, portal.accent, {
+            baseAlpha: (isHovered ? 0.94 : 0.46 + starPulseBoost * 0.34) * treeAlpha,
+            coreWidth: isHovered ? 1.5 : 0.9 + starPulseBoost * 0.35,
+            glowScale: isHovered ? 1.0 : 0.62 + starPulseBoost * 0.25,
+            fadeStart: true,
+            fadeEnd: false,
+          });
+
+          // Traveling branch pulse sparks shooting outward from trunk fork -> bright star!
+          for (const bf of branchPulses) {
+            const segStart = Math.max(0, Math.floor((bf - 0.26) * bSteps));
+            const segEnd = Math.min(bSteps, Math.ceil(bf * bSteps));
+            const bSeg = boughPts.slice(segStart, segEnd + 1);
+            if (bSeg.length >= 2) {
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              const bg = ctx.createLinearGradient(
+                bSeg[0].x,
+                bSeg[0].y,
+                bSeg[bSeg.length - 1].x,
+                bSeg[bSeg.length - 1].y
+              );
+              bg.addColorStop(0, hexToRgba(portal.accent, 0));
+              bg.addColorStop(1, `rgba(255, 255, 255, ${0.9 * treeAlpha})`);
+              traceSmoothSpline(ctx, bSeg);
+              ctx.strokeStyle = bg;
+              ctx.lineWidth = 2.0;
+              ctx.stroke();
+              ctx.restore();
+            }
+            const sparkPos = projTree(sampleTreeBranchPoint(spec, bf));
+            drawOpticalStarFlare(
+              ctx,
+              sparkPos.x,
+              sparkPos.y,
+              Math.max(4, 5.8 * sparkPos.scale),
+              portal.accent,
+              0.92 * treeAlpha,
+              0.82
+            );
+          }
+
+          // Hovered star: delicate rotating Kaladesh target halo + optical hairline tether to Mini-Page card
+          if (isHovered && treeMorph >= 0.72) {
+            const ringR = Math.max(15, 21 * starPt.scale);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = hexToRgba(portal.accent, 0.72 * treeAlpha);
+            ctx.lineWidth = 1.15;
+            ctx.beginPath();
+            ctx.arc(starPt.x, starPt.y, ringR, time * 1.1, time * 1.1 + Math.PI * 1.35);
+            ctx.stroke();
+
+            ctx.strokeStyle = hexToRgba('#f5cc84', 0.56 * treeAlpha);
+            ctx.lineWidth = 0.85;
+            ctx.beginPath();
+            ctx.arc(starPt.x, starPt.y, ringR * 1.32, -time * 0.75, -time * 0.75 + Math.PI * 1.15);
+            ctx.stroke();
+
+            // Optical hairline tether connecting the bright star directly to the popped-up Mini-Page edge
+            const layout = getTreeMiniPageLayout(starPt.x, starPt.y, width, height);
+            const tGrad = ctx.createLinearGradient(starPt.x, starPt.y, layout.edgeX, layout.edgeY);
+            tGrad.addColorStop(0, hexToRgba(portal.accent, 0.92 * treeAlpha));
+            tGrad.addColorStop(0.5, `rgba(255, 255, 255, ${0.72 * treeAlpha})`);
+            tGrad.addColorStop(1, hexToRgba(portal.accent, 0.25 * treeAlpha));
+            ctx.beginPath();
+            ctx.moveTo(starPt.x, starPt.y);
+            ctx.lineTo(layout.edgeX, layout.edgeY);
+            ctx.strokeStyle = hexToRgba(portal.accent, 0.26 * treeAlpha);
+            ctx.lineWidth = 4.2;
+            ctx.stroke();
+            ctx.strokeStyle = tGrad;
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Radiant Station Bright Star
+          const twinkle = 0.88 + 0.12 * Math.sin(time * (2.2 + (spec.stationNum % 4) * 0.45) + spec.stationNum);
+          const starSize =
+            Math.max(
+              5.5,
+              (8.2 + starPulseBoost * 5.2 + (isHovered ? 6.2 : 0)) * starPt.scale
+            ) * twinkle;
+
+          drawOpticalStarFlare(
+            ctx,
+            starPt.x,
+            starPt.y,
+            starSize,
+            portal.accent,
+            Math.min(1, (0.76 + starPulseBoost * 0.24 + (isHovered ? 0.24 : 0)) * treeAlpha),
+            0.95 + starPulseBoost * 0.42 + (isHovered ? 0.48 : 0)
+          );
+
+          nextTreeStars.push({
+            stationNum: spec.stationNum,
             portal,
-            screenX: nodePt.x,
-            screenY: nodePt.y,
-            scale: Math.max(0.64, Math.min(1.04, nodePt.scale)),
-            opacity: depthFade,
+            x: starPt.x,
+            y: starPt.y,
+            scale: starPt.scale,
           });
         }
+
+        // Save live star screen coordinates for mouse-proximity hover detection
+        treeStarsRef.current = nextTreeStars;
+
+        // Mouse proximity detection ("如果鼠标靠近就跳一个小页面出来")
+        if (treeActiveNow && pointerPxRef.current.active && !hoverLockedByTapRef.current) {
+          const mx = pointerPxRef.current.x;
+          const my = pointerPxRef.current.y;
+          let closestNum: number | null = null;
+          let closestDist = TREE_STAR_HOVER_RADIUS;
+          let closestStar: ProjectedTreeStar | null = null;
+
+          for (const st of nextTreeStars) {
+            const d = Math.hypot(mx - st.x, my - st.y);
+            if (d <= closestDist) {
+              closestDist = d;
+              closestNum = st.stationNum;
+              closestStar = st;
+            }
+          }
+
+          if (closestNum !== null && closestStar) {
+            if (miniPageCloseTimerRef.current) {
+              window.clearTimeout(miniPageCloseTimerRef.current);
+              miniPageCloseTimerRef.current = null;
+            }
+            if (hoveredTreeStationRef.current !== closestNum) {
+              hoveredTreeStationRef.current = closestNum;
+              setHoveredTreeStation(closestNum);
+              setHoveredTreeStarPos({ x: closestStar.x, y: closestStar.y });
+            }
+          } else if (
+            hoveredTreeStationRef.current !== null &&
+            !isPointerOverMiniPageRef.current &&
+            !miniPageCloseTimerRef.current
+          ) {
+            // Smooth 220ms hover-bridge so gliding cursor from bright star into Mini-Page card never flickers
+            miniPageCloseTimerRef.current = window.setTimeout(() => {
+              miniPageCloseTimerRef.current = null;
+              if (!isPointerOverMiniPageRef.current && !hoverLockedByTapRef.current) {
+                hoveredTreeStationRef.current = null;
+                setHoveredTreeStation(null);
+                setHoveredTreeStarPos(null);
+              }
+            }, 220);
+          }
+        }
+      } else {
+        treeStarsRef.current = [];
       }
 
       // ==================== 6. ARRIVAL SHOCKWAVE RIPPLES ====================
@@ -1765,8 +2391,17 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           lastOriginSig = oSig;
           setOriginScreenPos(nextOriginScreen);
         }
+
+        const tStars = treeActiveNow ? nextTreeStars : [];
+        const tsSig = tStars
+          .map((s) => `${s.stationNum}:${Math.round(s.x / 3)},${Math.round(s.y / 3)}`)
+          .join('|');
+        if (tsSig !== lastTreeStarsSig) {
+          lastTreeStarsSig = tsSig;
+          setTreeStars(tStars);
+        }
       }
-      const tel = computeTelemetryFromZ(extZ, instVelocity);
+      const tel = computeTelemetryFromZ(extZ, instVelocity, hoveredTreeStationRef.current);
       const urgentSync =
         tel.isSettledAtStation !== lastSettledRef.current ||
         lastTelemetrySigRef.current === '' ||
@@ -1787,17 +2422,69 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       window.removeEventListener('resize', resize);
       window.cancelAnimationFrame(rafId);
       if (fieldShiftTimerRef.current) window.clearTimeout(fieldShiftTimerRef.current);
+      if (miniPageCloseTimerRef.current) window.clearTimeout(miniPageCloseTimerRef.current);
     };
   }, []);
 
   const displayedPortal =
     displayedStation && displayedStation > 0 ? PORTALS[displayedStation - 1] : null;
+  const hoveredTreePortal =
+    isTreeViewActive && hoveredTreeStation && hoveredTreeStation > 0
+      ? PORTALS[hoveredTreeStation - 1]
+      : null;
+
+  const liveHoveredTreeStar = hoveredTreePortal
+    ? treeStars.find((s) => s.stationNum === hoveredTreeStation) ??
+      (hoveredTreeStarPos
+        ? {
+            stationNum: hoveredTreeStation!,
+            portal: hoveredTreePortal,
+            x: hoveredTreeStarPos.x,
+            y: hoveredTreeStarPos.y,
+            scale: 1,
+          }
+        : null)
+    : null;
+
+  const treeMiniPageLayout =
+    hoveredTreePortal && liveHoveredTreeStar && typeof window !== 'undefined'
+      ? getTreeMiniPageLayout(
+          liveHoveredTreeStar.x,
+          liveHoveredTreeStar.y,
+          window.innerWidth,
+          window.innerHeight
+        )
+      : null;
+
+  const dismissTreeMiniPage = () => {
+    if (miniPageCloseTimerRef.current) {
+      window.clearTimeout(miniPageCloseTimerRef.current);
+      miniPageCloseTimerRef.current = null;
+    }
+    isPointerOverMiniPageRef.current = false;
+    hoverLockedByTapRef.current = false;
+    hoveredTreeStationRef.current = null;
+    setHoveredTreeStation(null);
+    setHoveredTreeStarPos(null);
+  };
 
   const handlePointerMove = (event: React.MouseEvent<HTMLDivElement>) => {
     pointerRef.current = {
       x: (event.clientX / window.innerWidth - 0.5) * 2,
       y: (event.clientY / window.innerHeight - 0.5) * 2,
     };
+    pointerPxRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      active: true,
+    };
+  };
+
+  const handlePointerLeave = () => {
+    pointerPxRef.current = { x: -9999, y: -9999, active: false };
+    if (!hoverLockedByTapRef.current && !isPointerOverMiniPageRef.current) {
+      dismissTreeMiniPage();
+    }
   };
 
   // Continuous scrubbing on the Lusion right-edge vertical rail (snaps ONLY on release if within threshold!)
@@ -1806,7 +2493,9 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     if (!track) return;
     const rect = track.getBoundingClientRect();
     const frac = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-    targetZRef.current = frac * MAX_WORLD_Z;
+    const nextZ = frac * MAX_WORLD_Z;
+    lastScrollDirRef.current = nextZ >= targetZRef.current ? 1 : -1;
+    targetZRef.current = nextZ;
   };
 
   const handleTrackPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1847,11 +2536,23 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     <section
       className={`wl3d-stage ${isEntering ? 'wl3d-stage--entering' : ''} ${
         isReturning ? 'wl3d-stage--returning' : ''
-      }`}
+      } ${isTreeViewActive ? 'wl3d-stage--tree' : ''}`}
       onMouseMove={handlePointerMove}
+      onMouseLeave={handlePointerLeave}
+      onClick={(e) => {
+        if (!isTreeViewActive) return;
+        const target = e.target as HTMLElement;
+        if (
+          !target.closest('.wl3d-tree-minipage') &&
+          !target.closest('.wl3d-tree-star-hitbox') &&
+          !target.closest('.floating-settings-root')
+        ) {
+          dismissTreeMiniPage();
+        }
+      }}
       style={
         {
-          '--station-accent': displayedPortal?.accent ?? '#67e8ff',
+          '--station-accent': hoveredTreePortal?.accent ?? displayedPortal?.accent ?? '#67e8ff',
         } as React.CSSProperties
       }
       aria-label="3D 延伸世界线位面空间"
@@ -1925,6 +2626,154 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           />
         ))}
       </div>
+
+      {/* Worldline Tree Upward-Looking Interactive Bright Star Hitboxes & Subtle Top Whisper */}
+      {isTreeViewActive && (
+        <>
+          <div className="wl3d-tree-hint" aria-hidden="true">
+            <span className="wl3d-tree-hint-rule" />
+            <span className="wl3d-tree-hint-text">世界线树 · 靠近亮星预览站点，上滑返回轨迹</span>
+            <span className="wl3d-tree-hint-rule" />
+          </div>
+
+          <div className="wl3d-tree-stars-layer" aria-label="世界线树站点亮星">
+            {treeStars.map((st) => (
+              <button
+                key={st.portal.id}
+                type="button"
+                className={`wl3d-tree-star-hitbox ${
+                  hoveredTreeStation === st.stationNum ? 'wl3d-tree-star-hitbox--active' : ''
+                }`}
+                style={{
+                  left: `${st.x}px`,
+                  top: `${st.y}px`,
+                }}
+                onMouseEnter={() => {
+                  if (miniPageCloseTimerRef.current) {
+                    window.clearTimeout(miniPageCloseTimerRef.current);
+                    miniPageCloseTimerRef.current = null;
+                  }
+                  hoverLockedByTapRef.current = false;
+                  hoveredTreeStationRef.current = st.stationNum;
+                  setHoveredTreeStation(st.stationNum);
+                  setHoveredTreeStarPos({ x: st.x, y: st.y });
+                }}
+                onFocus={() => {
+                  hoveredTreeStationRef.current = st.stationNum;
+                  setHoveredTreeStation(st.stationNum);
+                  setHoveredTreeStarPos({ x: st.x, y: st.y });
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (hoveredTreeStationRef.current === st.stationNum && hoverLockedByTapRef.current) {
+                    dismissTreeMiniPage();
+                    return;
+                  }
+                  if (miniPageCloseTimerRef.current) {
+                    window.clearTimeout(miniPageCloseTimerRef.current);
+                    miniPageCloseTimerRef.current = null;
+                  }
+                  hoverLockedByTapRef.current = true;
+                  hoveredTreeStationRef.current = st.stationNum;
+                  setHoveredTreeStation(st.stationNum);
+                  setHoveredTreeStarPos({ x: st.x, y: st.y });
+                }}
+                aria-label={`预览 ${st.portal.title}（${st.portal.code}）`}
+              />
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Hover-Proximity Holographic Mini Webpage Preview Popup on Worldline Tree */}
+      {hoveredTreePortal && treeMiniPageLayout && (
+        <article
+          key={hoveredTreePortal.id}
+          className="wl3d-tree-minipage"
+          style={
+            {
+              left: `${treeMiniPageLayout.left}px`,
+              top: `${treeMiniPageLayout.top}px`,
+              width: `${treeMiniPageLayout.width}px`,
+              '--mini-accent': hoveredTreePortal.accent,
+            } as React.CSSProperties
+          }
+          onMouseEnter={() => {
+            isPointerOverMiniPageRef.current = true;
+            if (miniPageCloseTimerRef.current) {
+              window.clearTimeout(miniPageCloseTimerRef.current);
+              miniPageCloseTimerRef.current = null;
+            }
+          }}
+          onMouseLeave={() => {
+            isPointerOverMiniPageRef.current = false;
+            if (hoverLockedByTapRef.current) return;
+            if (miniPageCloseTimerRef.current) window.clearTimeout(miniPageCloseTimerRef.current);
+            miniPageCloseTimerRef.current = window.setTimeout(() => {
+              miniPageCloseTimerRef.current = null;
+              if (!isPointerOverMiniPageRef.current && !hoverLockedByTapRef.current) {
+                hoveredTreeStationRef.current = null;
+                setHoveredTreeStation(null);
+                setHoveredTreeStarPos(null);
+              }
+            }, 180);
+          }}
+          aria-label={`${hoveredTreePortal.title} 站点小页面预览`}
+        >
+          <div className="wl3d-minipage-chrome">
+            <span className="wl3d-minipage-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="wl3d-minipage-code">{hoveredTreePortal.code}</span>
+            <span className="wl3d-minipage-host">{formatPortalHost(hoveredTreePortal.url)}</span>
+            <span
+              className={`wl3d-minipage-status wl3d-minipage-status--${hoveredTreePortal.status}`}
+              title={TREE_STATUS_LABEL[hoveredTreePortal.status]}
+            />
+            <button
+              type="button"
+              className="wl3d-minipage-close"
+              onClick={(e) => {
+                e.stopPropagation();
+                dismissTreeMiniPage();
+              }}
+              aria-label="关闭站点预览"
+            >
+              <X size={12} />
+            </button>
+          </div>
+
+          <a
+            href={hoveredTreePortal.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="wl3d-minipage-link"
+            onClick={() => handleOpenPortalSite(hoveredTreePortal)}
+          >
+            <div className="wl3d-minipage-viewport">
+              <div
+                className="wl3d-minipage-shot"
+                style={{ backgroundImage: `url(${hoveredTreePortal.backdropImage})` }}
+              />
+              <div className="wl3d-minipage-sheen" aria-hidden="true" />
+              <span className="wl3d-minipage-div">{hoveredTreePortal.divergence}</span>
+            </div>
+
+            <div className="wl3d-minipage-body">
+              <div className="wl3d-minipage-meta">
+                <strong className="wl3d-minipage-title">{hoveredTreePortal.title}</strong>
+                <span className="wl3d-minipage-desc">{hoveredTreePortal.description}</span>
+              </div>
+              <span className="wl3d-minipage-cta">
+                前往
+                <ArrowUpRight size={13} />
+              </span>
+            </div>
+          </a>
+        </article>
+      )}
 
       {/* Station Card Physically Unfolding Out of Its 3D Glowing Star-Point */}
       {displayedPortal && (
