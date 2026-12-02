@@ -301,6 +301,7 @@
 
 .wl3d-tree-star-hitbox {
   position: absolute;
+  display: block;
   width: 46px;
   height: 46px;
   border-radius: 50%;
@@ -308,6 +309,7 @@
   pointer-events: auto;
   background: transparent;
   cursor: pointer;
+  text-decoration: none;
 }
 
 .wl3d-tree-star-hitbox:focus-visible {

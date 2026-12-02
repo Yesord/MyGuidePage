@@ -2596,7 +2596,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         const p = project(sw.x, sw.y, sw.z);
         if (!p) continue;
 
-        const r = (12 + Math.pow(sw.progress, 0.7) * 124) * p.scale;
+        const r = (12 + Math.pow(sw.progress, 0.7) * 124) * p.scale * altScaleComp;
         const alpha = (1 - sw.progress) * 0.68;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
@@ -2912,7 +2912,9 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   const handleOpenPortalSite = (portal: PortalItem) => {
     const idx = PORTALS.findIndex((p) => p.id === portal.id);
     if (idx >= 0) {
-      const st = getStationWorldPos(idx + 1);
+      const st = isTreeViewRef.current
+        ? OVERHEAD_TREE_STATIONS[idx].tip
+        : getStationWorldPos(idx + 1);
       shockwavesRef.current.push({
         x: st.x,
         y: st.y,
@@ -3028,15 +3030,17 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         <>
           <div className="wl3d-tree-hint" aria-hidden="true">
             <span className="wl3d-tree-hint-rule" />
-            <span className="wl3d-tree-hint-text">世界线树 · 靠近亮星预览站点，上滑返回轨迹</span>
+            <span className="wl3d-tree-hint-text">世界线树 · 靠近预览，点击亮星跳转站点，上滑返回</span>
             <span className="wl3d-tree-hint-rule" />
           </div>
 
           <div className="wl3d-tree-stars-layer" aria-label="世界线树站点亮星">
             {treeStars.map((st) => (
-              <button
+              <a
                 key={st.portal.id}
-                type="button"
+                href={st.portal.url}
+                target="_blank"
+                rel="noopener noreferrer"
                 className={`wl3d-tree-star-hitbox ${
                   miniWindow?.phase === 'open' && miniWindow.stationNum === st.stationNum
                     ? 'wl3d-tree-star-hitbox--active'
@@ -3054,17 +3058,23 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
+                  const isCoarseTouch =
+                    typeof window !== 'undefined' &&
+                    window.matchMedia('(hover: none) and (pointer: coarse)').matches;
                   if (
-                    miniWindowRef.current?.stationNum === st.stationNum &&
-                    miniWindowRef.current.phase === 'open' &&
-                    hoverLockedByTapRef.current
+                    isCoarseTouch &&
+                    !(
+                      miniWindowRef.current?.stationNum === st.stationNum &&
+                      miniWindowRef.current.phase === 'open'
+                    )
                   ) {
-                    dismissTreeMiniPage();
+                    e.preventDefault();
+                    openMiniWindow(st, true);
                     return;
                   }
-                  openMiniWindow(st, true);
+                  handleOpenPortalSite(st.portal);
                 }}
-                aria-label={`预览 ${st.portal.title}（${st.portal.code}）`}
+                aria-label={`访问 ${st.portal.title}（${st.portal.code}）`}
               />
             ))}
           </div>
