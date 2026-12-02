@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, X } from 'lucide-react';
-import { formatPortalHost, PORTALS, type PortalItem } from '../data/portals';
+import { PORTALS, type PortalItem } from '../data/portals';
 import { PortalCard } from './PortalCard';
-import { ScrambleText } from './MotionPrimitives';
+import { JellyMiniWindow, type MiniWindowSide } from './JellyMiniWindow';
+import { LusionOilBackdrop, type LusionOilBackdropHandle } from './LusionOilBackdrop';
 import { AdaptiveFramePacer, dampLerp } from '../utils/framePacer';
 import {
   getOverheadTrunkPoint,
@@ -298,8 +298,6 @@ interface ProjectedTreeStar {
   scale: number;
 }
 
-type MiniWindowSide = 'left' | 'right' | 'above' | 'below';
-
 interface MiniWindowState {
   stationNum: number;
   portal: PortalItem;
@@ -590,6 +588,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   } | null>(null);
   const treeStarsRef = useRef<ProjectedTreeStar[]>([]);
   const hoverLockedByTapRef = useRef(false);
+  const oilBackdropRef = useRef<LusionOilBackdropHandle | null>(null);
+  const lastOilPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   const clearMiniWindowTimers = useCallback(() => {
     if (miniPageCloseTimerRef.current) {
@@ -617,6 +617,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       if (cur && cur.stationNum === star.stationNum && cur.phase === 'open') {
         return;
       }
+      // Bloom a delicate iridescent oil-paint pigment ripple right behind the newly approached star!
+      oilBackdropRef.current?.bloomAtStar(star.x, star.y, star.portal.accent, 0.95);
       const next: MiniWindowState = {
         stationNum: star.stationNum,
         portal: star.portal,
@@ -1600,6 +1602,10 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
             : `circle(${rippleOuter.toFixed(1)}px at ${activeRippleX.toFixed(1)}px ${activeRippleY.toFixed(1)}px)`
         );
       }
+
+      // Smoothly bloom the Lusion iridescent oil-painting fluid backdrop as camera ascends to Worldline Tree!
+      const oilAlpha = returning ? 0 : smootherstep((treeMorph - 0.16) / 0.68);
+      oilBackdropRef.current?.setVisibility(oilAlpha);
 
       ctx.clearRect(0, 0, width, height);
 
@@ -2864,10 +2870,22 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       y: event.clientY,
       active: true,
     };
+
+    const prev = lastOilPointerRef.current;
+    if (prev && isTreeViewRef.current) {
+      oilBackdropRef.current?.splatPointer(
+        event.clientX,
+        event.clientY,
+        event.clientX - prev.x,
+        event.clientY - prev.y
+      );
+    }
+    lastOilPointerRef.current = { x: event.clientX, y: event.clientY };
   };
 
   const handlePointerLeave = () => {
     pointerPxRef.current = { x: -9999, y: -9999, active: false };
+    lastOilPointerRef.current = null;
     if (!hoverLockedByTapRef.current && !isPointerOverMiniPageRef.current) {
       triggerMiniWindowClose(0);
     }
@@ -2922,6 +2940,12 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         color: portal.accent,
         progress: 0,
       });
+      if (isTreeViewRef.current) {
+        const star = treeStarsRef.current.find((s) => s.stationNum === idx + 1);
+        if (star) {
+          oilBackdropRef.current?.bloomAtStar(star.x, star.y, portal.accent, 1.55);
+        }
+      }
     }
     setLaunchFlashColor(portal.accent);
     window.setTimeout(() => setLaunchFlashColor(null), 520);
@@ -2969,6 +2993,9 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
         <div className="wl3d-backdrop-veil" />
       </div>
+
+      {/* Layer 1.5: Lusion-Inspired Interactive Iridescent Oil-Painting Fluid Backdrop (Worldline Tree) */}
+      <LusionOilBackdrop ref={oilBackdropRef} isCharged={isCharged} />
 
       {/* Layer 2: Seamless Gaussian Volumetric 3D Worldline + Stardust Canvas */}
       <canvas ref={canvasRef} className="wl3d-canvas" aria-hidden="true" />
@@ -3073,23 +3100,18 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         </div>
       )}
 
-      {/* Lusion-Inspired Silky Open & Symmetrical Close Mini-Window on Star Proximity */}
+      {/* Lusion-Inspired Elastic Crystal-Jelly Mini-Window on Star Proximity */}
       {miniWindow && activeMiniPortal && treeMiniPageLayout && (
-        <article
+        <JellyMiniWindow
           key={activeMiniPortal.id}
-          className={`wl3d-tree-minipage wl3d-tree-minipage--side-${treeMiniPageLayout.side} ${
-            miniWindow.phase === 'closing'
-              ? 'wl3d-tree-minipage--closing'
-              : 'wl3d-tree-minipage--open'
-          }`}
-          style={
-            {
-              left: `${treeMiniPageLayout.left}px`,
-              top: `${treeMiniPageLayout.top}px`,
-              width: `${treeMiniPageLayout.width}px`,
-              '--mini-accent': activeMiniPortal.accent,
-            } as React.CSSProperties
-          }
+          portal={activeMiniPortal}
+          phase={miniWindow.phase}
+          left={treeMiniPageLayout.left}
+          top={treeMiniPageLayout.top}
+          width={treeMiniPageLayout.width}
+          side={treeMiniPageLayout.side}
+          statusLabel={TREE_STATUS_LABEL[activeMiniPortal.status]}
+          isCharged={isCharged}
           onMouseEnter={() => {
             isPointerOverMiniPageRef.current = true;
             if (miniWindowRef.current?.phase === 'closing') {
@@ -3109,65 +3131,9 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
             if (hoverLockedByTapRef.current) return;
             triggerMiniWindowClose(115);
           }}
-          aria-label={`${activeMiniPortal.title} 站点小页面预览`}
-        >
-          <a
-            href={activeMiniPortal.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="wl3d-minipage-link"
-            onClick={() => handleOpenPortalSite(activeMiniPortal)}
-          >
-            <div className="wl3d-minipage-media-frame">
-              <div className="wl3d-minipage-viewport">
-                <div
-                  className="wl3d-minipage-shot"
-                  style={{ backgroundImage: `url(${activeMiniPortal.backdropImage})` }}
-                />
-                <div className="wl3d-minipage-sheen" aria-hidden="true" />
-                <span className="wl3d-minipage-status-pill">
-                  <i
-                    className={`wl3d-minipage-status wl3d-minipage-status--${activeMiniPortal.status}`}
-                  />
-                  {TREE_STATUS_LABEL[activeMiniPortal.status]}
-                </span>
-                <span className="wl3d-minipage-div">{activeMiniPortal.divergence}</span>
-              </div>
-            </div>
-
-            <div className="wl3d-minipage-body">
-              <div className="wl3d-minipage-kicker">
-                <ScrambleText
-                  text={`${activeMiniPortal.code} • ${formatPortalHost(activeMiniPortal.url).toUpperCase()}`}
-                  active={miniWindow.phase === 'open'}
-                  duration={320}
-                />
-              </div>
-
-              <div className="wl3d-minipage-title-row">
-                <span className="wl3d-minipage-title-track">
-                  <ArrowRight size={15} className="wl3d-minipage-slide-arrow" aria-hidden="true" />
-                  <strong className="wl3d-minipage-title">{activeMiniPortal.title}</strong>
-                </span>
-                <ArrowUpRight size={14} className="wl3d-minipage-ext-icon" aria-hidden="true" />
-              </div>
-
-              <span className="wl3d-minipage-desc">{activeMiniPortal.description}</span>
-            </div>
-          </a>
-
-          <button
-            type="button"
-            className="wl3d-minipage-close"
-            onClick={(e) => {
-              e.stopPropagation();
-              dismissTreeMiniPage();
-            }}
-            aria-label="关闭站点预览"
-          >
-            <X size={12} />
-          </button>
-        </article>
+          onClose={dismissTreeMiniPage}
+          onOpenSite={handleOpenPortalSite}
+        />
       )}
 
       {/* Station Card Physically Unfolding Out of Its 3D Glowing Star-Point */}
