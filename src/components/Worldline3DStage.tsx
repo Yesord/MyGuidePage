@@ -544,6 +544,14 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   const fieldShiftTimerRef = useRef<number | null>(null);
 
   const isTreeViewRef = useRef(false);
+  const treeFlipRef = useRef(0);
+  const treeFlipAnimRef = useRef<{
+    active: boolean;
+    from: number;
+    to: number;
+    startTime: number;
+    duration: number;
+  }>({ active: false, from: 0, to: 0, startTime: 0, duration: 1450 });
   const hoveredTreeStationRef = useRef<number | null>(null);
   const isPointerOverMiniPageRef = useRef(false);
   const miniPageCloseTimerRef = useRef<number | null>(null);
@@ -601,6 +609,32 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     };
   }, []);
 
+  const startTreeFlip = (to: 0 | 1, durationMs?: number, keepCurrentTargetZ = false) => {
+    const cur = treeFlipRef.current;
+    const dist = Math.abs(to - cur);
+    const defaultDur = to === 1 ? 1450 : 1180;
+    const dur = durationMs ?? Math.max(380, Math.round(defaultDur * Math.max(0.35, dist)));
+    lastScrollDirRef.current = to === 1 ? 1 : -1;
+    if (to === 1) {
+      waterRippleRef.current = null;
+    }
+    if (!keepCurrentTargetZ) {
+      targetZRef.current = to === 1 ? TREE_VIEW_Z : LAST_STATION_Z;
+    }
+    if (!liveRef.current.isCharged) {
+      treeFlipRef.current = to;
+      treeFlipAnimRef.current.active = false;
+      return;
+    }
+    treeFlipAnimRef.current = {
+      active: true,
+      from: cur,
+      to,
+      startTime: performance.now(),
+      duration: dur,
+    };
+  };
+
   // Respond to explicit direct-jump commands (initial arrival, bottom rail click, CommandPalette, Random Warp)
   useEffect(() => {
     if (!jumpCommand) return;
@@ -608,11 +642,15 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       window.clearTimeout(snapTimerRef.current);
       snapTimerRef.current = null;
     }
+    if (treeFlipRef.current > 0.01 || treeFlipAnimRef.current.to === 1) {
+      startTreeFlip(0, 680);
+    }
     const clamped = Math.max(0, Math.min(PORTALS.length, jumpCommand.stationIndex));
     targetZRef.current = clamped * STATION_SPACING;
     if (clamped === 0) {
       originArrivedAtRef.current = performance.now();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpCommand]);
 
   // Smooth forward parallax arrival while PortalGatewayStage's dimensional aperture opens above (1140ms)
@@ -672,7 +710,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           lastScrollDirRef.current > 0
             ? curZ >= LAST_STATION_Z + 110
             : curZ >= TREE_VIEW_Z - 95;
-        targetZRef.current = shouldCommitTree ? TREE_VIEW_Z : LAST_STATION_Z;
+        startTreeFlip(shouldCommitTree ? 1 : 0);
         return;
       }
 
@@ -692,6 +730,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
   // Continuous Free-Scroll Wheel, Touch Drag & Keyboard Controls
   useEffect(() => {
     let originUpPressure = 0;
+    let treeEntryPressure = 0;
+    let treeExitPressure = 0;
     let lastTouchY = 0;
     let touchInOverlay = false;
 
@@ -707,10 +747,50 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       if (target?.closest('[role="dialog"]') || target?.closest('.settings-popover')) return;
       event.preventDefault();
 
-      // Continuous free movement (stops anywhere in mid-space!)
       const deltaZ = event.deltaY * 0.92;
       if (deltaZ > 0) lastScrollDirRef.current = 1;
       else if (deltaZ < 0) lastScrollDirRef.current = -1;
+
+      const flipVal = treeFlipRef.current;
+      const flipAnim = treeFlipAnimRef.current;
+
+      // In or flipping into Worldline Tree: smooth intentional upward scroll triggers silky reverse flip to EX-04!
+      if (flipVal > 0.12 || (flipAnim.active && flipAnim.to === 1)) {
+        if (deltaZ < 0) {
+          treeExitPressure += Math.abs(event.deltaY);
+          treeEntryPressure = 0;
+          if (treeExitPressure >= 30 && !(flipAnim.active && flipAnim.to === 0)) {
+            treeExitPressure = 0;
+            startTreeFlip(0);
+          }
+        } else {
+          treeExitPressure = 0;
+        }
+        return;
+      }
+
+      // Already flipping back down from Worldline Tree: absorb stray wheel ticks until nearly settled
+      if (flipAnim.active && flipAnim.to === 0 && flipVal > 0.08) {
+        if (deltaZ > 24) {
+          startTreeFlip(1);
+        }
+        return;
+      }
+
+      // Resting at final station EX-04: gentle downward scroll immediately launches the 1.45s silky 3D Tree Flip!
+      if (
+        deltaZ > 0 &&
+        targetZRef.current >= LAST_STATION_Z - 36 &&
+        extendedZRef.current >= LAST_STATION_Z - 64
+      ) {
+        treeEntryPressure += event.deltaY;
+        if (treeEntryPressure >= 34) {
+          treeEntryPressure = 0;
+          startTreeFlip(1);
+        }
+        return;
+      }
+      treeEntryPressure = 0;
 
       // When resting at ORIGIN (0), upward scroll pressure smoothly retreats to the Planar Bridge portal
       if (deltaZ < 0 && targetZRef.current <= 2 && extendedZRef.current <= 18) {
@@ -727,7 +807,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
       originUpPressure = 0;
       const prevTarget = targetZRef.current;
-      const nextTarget = Math.max(0, Math.min(MAX_WORLD_Z, prevTarget + deltaZ));
+      const nextTarget = Math.max(0, Math.min(LAST_STATION_Z, prevTarget + deltaZ));
       targetZRef.current = nextTarget;
 
       if (prevTarget > 2 && nextTarget <= 2) {
@@ -751,8 +831,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'PageDown') {
         event.preventDefault();
         lastScrollDirRef.current = 1;
-        if (targetZRef.current >= LAST_STATION_Z - 40) {
-          targetZRef.current = TREE_VIEW_Z;
+        if (treeFlipRef.current > 0.2 || targetZRef.current >= LAST_STATION_Z - 40) {
+          startTreeFlip(1);
           return;
         }
         const curStation = Math.round(targetZRef.current / STATION_SPACING);
@@ -761,8 +841,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.key === 'PageUp') {
         event.preventDefault();
         lastScrollDirRef.current = -1;
-        if (targetZRef.current > LAST_STATION_Z + 80) {
-          targetZRef.current = LAST_STATION_Z;
+        if (treeFlipRef.current > 0.1 || (treeFlipAnimRef.current.active && treeFlipAnimRef.current.to === 1)) {
+          startTreeFlip(0);
           return;
         }
         if (targetZRef.current <= 4 && extendedZRef.current <= 18) {
@@ -787,6 +867,8 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           target?.closest('.wl3d-scroll-rail') ||
           target?.closest('.wl3d-tree-minipage')
       );
+      treeEntryPressure = 0;
+      treeExitPressure = 0;
       if (event.touches[0]) lastTouchY = event.touches[0].clientY;
     };
 
@@ -807,6 +889,33 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       if (dy > 0) lastScrollDirRef.current = 1;
       else if (dy < 0) lastScrollDirRef.current = -1;
 
+      const flipVal = treeFlipRef.current;
+      const flipAnim = treeFlipAnimRef.current;
+
+      if (flipVal > 0.12 || (flipAnim.active && flipAnim.to === 1)) {
+        if (dy < 0) {
+          treeExitPressure += Math.abs(dy);
+          if (treeExitPressure >= 26 && !(flipAnim.active && flipAnim.to === 0)) {
+            treeExitPressure = 0;
+            startTreeFlip(0);
+          }
+        }
+        return;
+      }
+
+      if (
+        dy > 0 &&
+        targetZRef.current >= LAST_STATION_Z - 36 &&
+        extendedZRef.current >= LAST_STATION_Z - 64
+      ) {
+        treeEntryPressure += dy;
+        if (treeEntryPressure >= 28) {
+          treeEntryPressure = 0;
+          startTreeFlip(1);
+        }
+        return;
+      }
+
       if (dy < 0 && targetZRef.current <= 2 && extendedZRef.current <= 18) {
         if (performance.now() - originArrivedAtRef.current > 400) {
           originUpPressure += Math.abs(dy);
@@ -819,7 +928,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       }
 
       originUpPressure = 0;
-      const nextTarget = Math.max(0, Math.min(MAX_WORLD_Z, targetZRef.current + dy * 2.35));
+      const nextTarget = Math.max(0, Math.min(LAST_STATION_Z, targetZRef.current + dy * 2.35));
       if (targetZRef.current > 2 && nextTarget <= 2) {
         originArrivedAtRef.current = performance.now();
       }
@@ -975,11 +1084,15 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const diffZ = desiredZ - extendedZRef.current;
       const hasActiveRipple =
         Boolean(waterRippleRef.current) && (waterRippleRef.current?.progress ?? 1) < 0.995;
+      const isTreeFlipping =
+        treeFlipAnimRef.current.active ||
+        (treeFlipRef.current > 0.001 && treeFlipRef.current < 0.999);
       const isSceneActive =
         Math.abs(diffZ) > 0.8 ||
         entering ||
         returning ||
         surging ||
+        isTreeFlipping ||
         hasActiveRipple ||
         fieldShiftWaveRef.current > 0.01 ||
         shockwavesRef.current.length > 0;
@@ -993,10 +1106,32 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const retBell = returning ? Math.sin(retP * Math.PI) : 0;
       time += (charged ? (surging || returning ? 0.042 : 0.017) : 0.002) * dtScale;
 
+      // Advance dedicated cinematic 1.45s quintic S-curve Worldline Tree Flip (zero wheel-step stutter!)
+      const flipAnim = treeFlipAnimRef.current;
+      if (returning) {
+        flipAnim.active = false;
+        treeFlipRef.current = 0;
+      } else if (isScrubbingRef.current) {
+        flipAnim.active = false;
+        const scrubRatio = Math.max(0, Math.min(1, (targetZRef.current - LAST_STATION_Z) / TREE_FLIP_SPAN));
+        treeFlipRef.current += (scrubRatio - treeFlipRef.current) * dampLerp(0.16, dtScale);
+      } else if (flipAnim.active) {
+        const rawT = Math.max(0, Math.min(1, (now - flipAnim.startTime) / flipAnim.duration));
+        // Quintic smootherstep S-curve: silky anticipation -> soaring mid-flip -> feather-soft settle
+        const easeT = rawT * rawT * rawT * (rawT * (rawT * 6 - 15) + 10);
+        treeFlipRef.current = flipAnim.from + (flipAnim.to - flipAnim.from) * easeT;
+        if (rawT >= 1) {
+          treeFlipRef.current = flipAnim.to;
+          flipAnim.active = false;
+        }
+      }
+
       const prevExtZ = extendedZRef.current;
       const lerpRate = charged ? (surging || returning ? 0.12 : 0.078) : 0.22;
 
-      if (Math.abs(diffZ) < 0.8) {
+      if (treeFlipRef.current > 0.001 || flipAnim.active) {
+        extendedZRef.current = LAST_STATION_Z + treeFlipRef.current * TREE_FLIP_SPAN;
+      } else if (Math.abs(diffZ) < 0.8) {
         extendedZRef.current = desiredZ;
       } else {
         extendedZRef.current += diffZ * dampLerp(lerpRate, dtScale);
@@ -1005,18 +1140,16 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const extZ = extendedZRef.current;
       const signedVel = (extZ - prevExtZ) / Math.max(0.5, dtScale);
       const instVelocity = Math.abs(signedVel);
-      const warpFactor = Math.min(1, instVelocity / 30 + retP * 0.9);
-
-      // Continuous 3D flip morph past EX-04 into the Upward-Looking Worldline Tree (0 = tunnel, 1 =仰视世界线树)
-      const rawTreeMorph = returning
-        ? 0
-        : Math.max(0, Math.min(1, (extZ - LAST_STATION_Z) / TREE_FLIP_SPAN));
-      const treeMorph =
-        rawTreeMorph * rawTreeMorph * rawTreeMorph * (rawTreeMorph * (rawTreeMorph * 6 - 15) + 10);
+      const treeMorph = returning ? 0 : Math.max(0, Math.min(1, treeFlipRef.current));
       const treeFlipBell = Math.sin(treeMorph * Math.PI);
-      const tunnelKeep = Math.max(0, 1 - treeMorph * 1.55);
+      const warpFactor = Math.min(
+        1,
+        (treeMorph > 0.01 ? 0 : instVelocity / 30) + retP * 0.9 + treeFlipBell * 0.34
+      );
+      // Smoothly dissolve tunnel spine across the opening camera pull-back (0..0.44) so there is zero double-spine clash
+      const tunnelKeep = Math.pow(Math.max(0, 1 - treeMorph / 0.44), 1.8);
 
-      const treeActiveNow = treeMorph >= 0.72 && !returning;
+      const treeActiveNow = treeMorph >= 0.86 && !returning;
       if (treeActiveNow !== isTreeViewRef.current) {
         isTreeViewRef.current = treeActiveNow;
         setIsTreeViewActive(treeActiveNow);
@@ -1079,7 +1212,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       const closestStation = Math.max(1, Math.min(PORTALS.length, Math.round(continuousIdx)));
       const stationSignedDelta = extZ - closestStation * STATION_SPACING;
       const absStationDist = Math.abs(stationSignedDelta);
-      const treeCardFade = Math.max(0, 1 - rawTreeMorph * 4.2);
+      const treeCardFade = Math.max(0, 1 - treeMorph * 4.5);
       const rawProx =
         returning || treeCardFade <= 0.01
           ? 0
@@ -1100,7 +1233,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
       if (
         waterRippleRef.current &&
         (returning ||
-          rawTreeMorph > 0.12 ||
+          treeMorph > 0.08 ||
           (waterRippleRef.current.stationNum === closestStation && absStationDist > 128) ||
           (waterRippleRef.current.stationNum !== closestStation && absStationDist < 92))
       ) {
@@ -1113,14 +1246,14 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         scrollThumbRef.current.style.setProperty('--scroll-ratio', ratio.toFixed(4));
       }
 
-      // Camera glides behind wavefront — smoothly dollies in during portal arrival, retreats on return, and tilts up on Tree Flip!
+      // Camera glides behind wavefront — smoothly pulls back and lowers to tilt skyward on Tree Flip!
       const lookPoint = getSpinePoint(spineZ);
       const enterPullback = entering ? (1 - enterP) * 165 : 0;
       const desiredCamX = lookPoint.x * 0.6 + pointerRef.current.x * 42 * (1 - retP);
       const desiredCamY =
-        lookPoint.y * 0.4 - 22 + pointerRef.current.y * 24 * (1 - retP) - treeMorph * 135;
+        lookPoint.y * 0.4 - 22 + pointerRef.current.y * 24 * (1 - retP) + treeMorph * 95;
       const desiredCamZ =
-        spineZ - CAMERA_OFFSET_Z * (1 - retP * 0.68) - enterPullback - treeMorph * 260;
+        spineZ - CAMERA_OFFSET_Z * (1 - retP * 0.68) - enterPullback - treeMorph * 620;
 
       const camXYRate = dampLerp(0.075, dtScale);
       const camZRate = dampLerp(returning ? 0.095 : 0.088, dtScale);
@@ -1346,12 +1479,22 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
 
       const flowDir = returning ? -1 : signedVel < -2 ? -1 : 1;
       const starAdvance = charged
-        ? (3.6 * (1 - treeMorph * 0.55) + instVelocity * 2.25 + retBell * 52 + enterBell * 44) *
+        ? (3.6 * (1 - treeMorph * 0.62) +
+            (treeMorph > 0.01 ? 0 : instVelocity * 2.25) +
+            retBell * 52 +
+            enterBell * 44) *
           flowDir
         : 0;
       const streakStretch = charged
-        ? (14 + instVelocity * 7.5 + retBell * 115 + enterBell * 96) * (1 - treeMorph * 0.72)
+        ? (14 + (treeMorph > 0.01 ? 0 : instVelocity * 7.5) + retBell * 115 + enterBell * 96) *
+          (1 - treeMorph * 0.82)
         : 0;
+
+      // True 3D spherical camera pitch rotation during Tree Flip (tilting gaze 41° skyward sweeps stars naturally downward!)
+      const skyPitch = treeMorph * 0.72;
+      const cosSky = Math.cos(skyPitch);
+      const sinSky = Math.sin(skyPitch);
+      const skyFlipMotionStreak = treeFlipBell * (lastScrollDirRef.current > 0 ? 1 : -1) * 28;
 
       for (const st of tunnelStars) {
         st.z -= starAdvance * st.speed * dtScale;
@@ -1363,15 +1506,37 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           st.angle = Math.random() * Math.PI * 2;
         }
 
-        const scaleNow = dynamicFovRef.current / st.z;
-        const sx = vx + Math.cos(st.angle) * st.radius * scaleNow;
-        const sy = vy + Math.sin(st.angle) * st.radius * 0.72 * scaleNow;
-        if (sx < -80 || sx > width + 80 || sy < -80 || sy > height + 80) continue;
+        const rawX = Math.cos(st.angle) * st.radius;
+        const rawY = Math.sin(st.angle) * st.radius * 0.72;
+        const rawZ = st.z;
 
-        const zTail = Math.max(36, st.z + streakStretch * st.speed * flowDir);
-        const scaleTail = dynamicFovRef.current / zTail;
-        const tx = vx + Math.cos(st.angle) * st.radius * scaleTail;
-        const ty = vy + Math.sin(st.angle) * st.radius * 0.72 * scaleTail;
+        let sx: number;
+        let sy: number;
+        let tx: number;
+        let ty: number;
+        let scaleNow: number;
+
+        if (skyPitch > 0.002) {
+          // Rotate 3D star coordinates around camera X-axis by +skyPitch (tilting lens upward)
+          const ry = rawY * cosSky + rawZ * sinSky;
+          const rz = -rawY * sinSky + rawZ * cosSky;
+          if (rz <= 42) continue;
+          scaleNow = dynamicFovRef.current / rz;
+          sx = vx + rawX * scaleNow;
+          sy = vy + ry * scaleNow;
+          tx = sx;
+          ty = sy - skyFlipMotionStreak * Math.min(1.4, scaleNow * 1.15);
+        } else {
+          scaleNow = dynamicFovRef.current / rawZ;
+          sx = vx + rawX * scaleNow;
+          sy = vy + rawY * scaleNow;
+          const zTail = Math.max(36, rawZ + streakStretch * st.speed * flowDir);
+          const scaleTail = dynamicFovRef.current / zTail;
+          tx = vx + rawX * scaleTail;
+          ty = vy + rawY * scaleTail;
+        }
+
+        if (sx < -80 || sx > width + 80 || sy < -80 || sy > height + 80) continue;
 
         const depthAlpha = Math.min(1, (2300 - st.z) / 1100) * Math.min(1, (st.z - 36) / 140);
         const alpha = depthAlpha * (0.45 + warpFactor * 0.48);
@@ -1385,7 +1550,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
                 ? `rgba(103, 232, 255, ${alpha})`
                 : `rgba(235, 248, 255, ${alpha * 0.85})`;
 
-        if (streakStretch > 22) {
+        if (streakStretch > 22 || Math.abs(skyFlipMotionStreak) > 5) {
           const trailGrad = ctx.createLinearGradient(tx, ty, sx, sy);
           trailGrad.addColorStop(0, 'rgba(103, 232, 255, 0)');
           trailGrad.addColorStop(1, colorStr);
@@ -1765,16 +1930,24 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         }
       }
 
-      // ==================== 5.5 UPWARD-LOOKING 3D WORLDLINE TREE & ASCENDING ROOT PULSES ====================
+      // ==================== 5.5 UPWARD-LOOKING 3D WORLDLINE TREE & PROGRESSIVE AWAKENING PULSE ====================
       const nextTreeStars: ProjectedTreeStar[] = [];
 
-      if (treeMorph > 0.01 && !returning) {
-        const treeAlpha = Math.min(1, Math.pow(treeMorph, 0.72) * 1.15);
-        // Real 3D X-axis pitch flip around root pivot: -0.95 rad (flat forward) -> 0 rad (soaring仰视 tree!)
-        const flipPitch = (1 - treeMorph) * -0.95;
-        const flipFovBoost = treeFlipBell * 75;
+      if (treeMorph > 0.04 && !returning) {
+        // Silky entrance opacity + true 3D X-axis pitch flip around root pivot (-1.08 rad horizontal -> 0 rad soaring仰视!)
+        const treeAlpha = Math.min(1, Math.pow(Math.max(0, (treeMorph - 0.04) / 0.28), 1.15));
+        const pitchEase = Math.pow(1 - treeMorph, 1.45);
+        const flipPitch = pitchEase * -1.08;
+        const flipFovBoost = treeFlipBell * 82;
         const ptrX = pointerRef.current.x * treeMorph;
         const ptrY = pointerRef.current.y * treeMorph;
+
+        // Progressive bottom-to-top organic growth curves driven smoothly by treeMorph
+        const trunkGrowRaw = Math.max(0, Math.min(1, (treeMorph - 0.06) / 0.56));
+        const trunkGrow = 1 - Math.pow(1 - trunkGrowRaw, 2.6);
+        const rootGrowRaw = Math.max(0, Math.min(1, (treeMorph - 0.12) / 0.36));
+        const rootGrow = 1 - Math.pow(1 - rootGrowRaw, 2.8);
+        const steadyPulseBlend = Math.max(0, Math.min(1, (treeMorph - 0.58) / 0.36));
 
         const projTree = (pt: { x: number; y: number; z: number }) =>
           projectTreePoint(pt, width, height, ptrX, ptrY, flipFovBoost, flipPitch);
@@ -1787,61 +1960,72 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           activePulses.push(pH);
         }
 
-        // 1) Delicate ambient root tendrils & sweeping secondary canopy filigree boughs
-        const twigAlpha = Math.max(0, (treeMorph - 0.16) / 0.84) * 0.46;
-        if (twigAlpha > 0.01) {
-          for (const twig of TREE_AMBIENT_TWIGS) {
-            const tPts: ProjectedPt[] = [];
-            for (let s = 0; s <= 16; s++) {
-              tPts.push(projTree(sampleAmbientTwigPoint(twig, s / 16)));
-            }
-            if (tPts.length >= 2) {
-              drawSeamlessEnergyBeam(ctx, tPts, twig.color, {
-                baseAlpha: twig.isRoot ? twigAlpha * 1.15 : twigAlpha * 0.85,
-                coreWidth: twig.isRoot ? 0.95 : 0.6,
-                glowScale: twig.isRoot ? 0.65 : 0.42,
-                fadeStart: false,
-                fadeEnd: true,
-              });
-            }
+        // 1) Splayed luminous roots & sweeping secondary canopy filigree boughs (unfurl progressively bottom-to-top!)
+        for (const twig of TREE_AMBIENT_TWIGS) {
+          const tGrow = twig.isRoot
+            ? rootGrow
+            : (() => {
+                const start = 0.28 + twig.forkH * 0.44;
+                const raw = Math.max(0, Math.min(1, (treeMorph - start) / 0.28));
+                return 1 - Math.pow(1 - raw, 3);
+              })();
+          if (tGrow <= 0.03) continue;
+
+          const tPts: ProjectedPt[] = [];
+          const steps = 16;
+          for (let s = 0; s <= steps; s++) {
+            tPts.push(projTree(sampleAmbientTwigPoint(twig, (s / steps) * tGrow)));
+          }
+          if (tPts.length >= 2) {
+            drawSeamlessEnergyBeam(ctx, tPts, twig.color, {
+              baseAlpha: (twig.isRoot ? 0.54 : 0.39) * treeAlpha * Math.min(1, tGrow * 1.4),
+              coreWidth: twig.isRoot ? 0.95 : 0.6,
+              glowScale: twig.isRoot ? 0.65 : 0.42,
+              fadeStart: false,
+              fadeEnd: true,
+            });
           }
         }
 
-        // 2) Main soaring braided 3D trunk in 3 energy bands (α cyan -> β violet -> γ gold)
+        // 2) Main soaring braided 3D trunk rising progressively from Root -> Crown (h: 0..trunkGrow)
         const trunkSamples = 64;
         const trunkPts: ProjectedPt[] = [];
         for (let s = 0; s <= trunkSamples; s++) {
           trunkPts.push(projTree(getTreeTrunkPoint(s / trunkSamples)));
         }
+        const grownTrunkIdx = Math.max(1, Math.min(trunkSamples, Math.round(trunkGrow * trunkSamples)));
 
-        // Braided lower-trunk root fibers tapering upward into the canopy (gives stately tree-trunk mass!)
+        // Braided lower-trunk root fibers tapering upward into the canopy
         const trunkRibs = [
           { offset: -11, phase: 0.4, color: '#67e8ff', alpha: 0.56 },
           { offset: 11, phase: 3.5, color: '#f5cc84', alpha: 0.48 },
         ];
-        for (const rib of trunkRibs) {
-          const rPts: ProjectedPt[] = [];
-          for (let s = 0; s <= 44; s++) {
-            const h = (s / 44) * 0.82;
-            const tp = getTreeTrunkPoint(h);
-            const taper = Math.pow(1 - h / 0.82, 1.45);
-            const twist = Math.sin(h * Math.PI * 3.2 + rib.phase) * 0.35 + 1;
-            rPts.push(
-              projTree({
-                x: tp.x + rib.offset * taper * twist,
-                y: tp.y,
-                z: tp.z + Math.cos(h * Math.PI * 3.2 + rib.phase) * 6 * taper,
-              })
-            );
-          }
-          if (rPts.length >= 2) {
-            drawSeamlessEnergyBeam(ctx, rPts, rib.color, {
-              baseAlpha: rib.alpha * treeAlpha,
-              coreWidth: 1.05,
-              glowScale: 0.65,
-              fadeStart: false,
-              fadeEnd: true,
-            });
+        const maxRibH = Math.min(0.82, trunkGrow);
+        if (maxRibH > 0.04) {
+          for (const rib of trunkRibs) {
+            const rPts: ProjectedPt[] = [];
+            for (let s = 0; s <= 40; s++) {
+              const h = (s / 40) * maxRibH;
+              const tp = getTreeTrunkPoint(h);
+              const taper = Math.pow(1 - h / 0.82, 1.45);
+              const twist = Math.sin(h * Math.PI * 3.2 + rib.phase) * 0.35 + 1;
+              rPts.push(
+                projTree({
+                  x: tp.x + rib.offset * taper * twist,
+                  y: tp.y,
+                  z: tp.z + Math.cos(h * Math.PI * 3.2 + rib.phase) * 6 * taper,
+                })
+              );
+            }
+            if (rPts.length >= 2) {
+              drawSeamlessEnergyBeam(ctx, rPts, rib.color, {
+                baseAlpha: rib.alpha * treeAlpha,
+                coreWidth: 1.05,
+                glowScale: 0.65,
+                fadeStart: false,
+                fadeEnd: true,
+              });
+            }
           }
         }
 
@@ -1851,55 +2035,74 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           { start: 44, end: trunkSamples, color: '#f5cc84', coreW: 1.35 },
         ];
         for (const band of trunkBands) {
-          const slice = trunkPts.slice(band.start, band.end + 1);
+          const endIdx = Math.min(band.end, grownTrunkIdx);
+          if (endIdx <= band.start) continue;
+          const slice = trunkPts.slice(band.start, endIdx + 1);
           if (slice.length >= 2) {
             drawSeamlessEnergyBeam(ctx, slice, band.color, {
               baseAlpha: 0.9 * treeAlpha,
               coreWidth: band.coreW,
               glowScale: 1.05,
               fadeStart: band.start > 0,
-              fadeEnd: band.end < trunkSamples,
+              fadeEnd: endIdx < trunkSamples,
             });
           }
         }
 
+        // First Awakening Pulse riding right on the growing trunk crest during the flip!
+        if (trunkGrow > 0.02 && trunkGrow < 0.995) {
+          const tipPt = projTree(getTreeTrunkPoint(trunkGrow));
+          const wakeColor = getTreeColorByHeight(trunkGrow);
+          drawOpticalStarFlare(
+            ctx,
+            tipPt.x,
+            tipPt.y,
+            Math.max(10, 18 * tipPt.scale),
+            wakeColor,
+            0.98 * treeAlpha,
+            1.35
+          );
+        }
+
         // Subtle helical aether silk filaments gently ascending around the luminous trunk
-        const treeSilks = [
-          { phase: 0, amp: 22, color: '#67e8ff', alpha: 0.34 },
-          { phase: Math.PI, amp: 20, color: '#f5cc84', alpha: 0.28 },
-        ];
-        for (const silk of treeSilks) {
-          const sPts: Array<{ x: number; y: number }> = [];
-          for (let s = 0; s <= 40; s++) {
-            const h = s / 40;
-            const tp = getTreeTrunkPoint(h);
-            const env = Math.sin(h * Math.PI) * (1 - h * 0.35);
-            const ang = h * Math.PI * 5 - time * 1.45 + silk.phase;
-            const proj = projTree({
-              x: tp.x + Math.cos(ang) * silk.amp * env,
-              y: tp.y,
-              z: tp.z + Math.sin(ang) * silk.amp * 0.55 * env,
-            });
-            sPts.push({ x: proj.x, y: proj.y });
-          }
-          if (sPts.length >= 2) {
-            ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            const g = ctx.createLinearGradient(
-              sPts[0].x,
-              sPts[0].y,
-              sPts[sPts.length - 1].x,
-              sPts[sPts.length - 1].y
-            );
-            g.addColorStop(0, hexToRgba(silk.color, 0));
-            g.addColorStop(0.25, hexToRgba(silk.color, silk.alpha * treeAlpha));
-            g.addColorStop(0.75, hexToRgba(silk.color, silk.alpha * 0.8 * treeAlpha));
-            g.addColorStop(1, hexToRgba(silk.color, 0));
-            traceSmoothSpline(ctx, sPts);
-            ctx.strokeStyle = g;
-            ctx.lineWidth = 0.85;
-            ctx.stroke();
-            ctx.restore();
+        if (trunkGrow > 0.12) {
+          const treeSilks = [
+            { phase: 0, amp: 22, color: '#67e8ff', alpha: 0.34 },
+            { phase: Math.PI, amp: 20, color: '#f5cc84', alpha: 0.28 },
+          ];
+          for (const silk of treeSilks) {
+            const sPts: Array<{ x: number; y: number }> = [];
+            for (let s = 0; s <= 36; s++) {
+              const h = (s / 36) * trunkGrow;
+              const tp = getTreeTrunkPoint(h);
+              const env = Math.sin(h * Math.PI) * (1 - h * 0.35);
+              const ang = h * Math.PI * 5 - time * 1.45 + silk.phase;
+              const proj = projTree({
+                x: tp.x + Math.cos(ang) * silk.amp * env,
+                y: tp.y,
+                z: tp.z + Math.sin(ang) * silk.amp * 0.55 * env,
+              });
+              sPts.push({ x: proj.x, y: proj.y });
+            }
+            if (sPts.length >= 2) {
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              const g = ctx.createLinearGradient(
+                sPts[0].x,
+                sPts[0].y,
+                sPts[sPts.length - 1].x,
+                sPts[sPts.length - 1].y
+              );
+              g.addColorStop(0, hexToRgba(silk.color, 0));
+              g.addColorStop(0.25, hexToRgba(silk.color, silk.alpha * treeAlpha));
+              g.addColorStop(0.75, hexToRgba(silk.color, silk.alpha * 0.8 * treeAlpha));
+              g.addColorStop(1, hexToRgba(silk.color, 0));
+              traceSmoothSpline(ctx, sPts);
+              ctx.strokeStyle = g;
+              ctx.lineWidth = 0.85;
+              ctx.stroke();
+              ctx.restore();
+            }
           }
         }
 
@@ -1907,16 +2110,15 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
         const rootPt = trunkPts[0];
         if (rootPt) {
           const rootPulseWave = (time * 0.96) % 1;
-          const rootBreathe = 1 + 0.14 * Math.sin(time * 2.8);
+          const rootBreathe = 1 + 0.14 * Math.sin(time * 2.8) + treeFlipBell * 0.38;
 
-          // Expanding root-pulse shock rings climbing upward from root base
           if (charged) {
             ctx.save();
             ctx.globalCompositeOperation = 'lighter';
             for (let rIdx = 0; rIdx < 2; rIdx++) {
               const rp = (rootPulseWave + rIdx * 0.5) % 1;
-              const rr = (10 + Math.pow(rp, 0.72) * 56) * rootPt.scale;
-              const ra = (1 - rp) * 0.46 * treeAlpha;
+              const rr = (10 + Math.pow(rp, 0.72) * 58) * rootPt.scale;
+              const ra = (1 - rp) * 0.48 * treeAlpha;
               ctx.beginPath();
               ctx.ellipse(rootPt.x, rootPt.y, rr, rr * 0.42, 0, 0, Math.PI * 2);
               ctx.strokeStyle = hexToRgba(rIdx === 0 ? '#67e8ff' : '#f5cc84', ra);
@@ -1946,15 +2148,16 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           );
         }
 
-        // 4) Ascending Energy Pulses surging continuously UP the main trunk from Root -> Crown!
-        if (charged) {
+        // 4) Continuous Ascending Energy Pulses surging UP the main trunk from Root -> Crown!
+        if (charged && steadyPulseBlend > 0.02) {
           for (const pH of activePulses) {
+            if (pH > trunkGrow) continue;
             const tailStartH = Math.max(0, pH - 0.13);
             const idxStart = Math.max(0, Math.floor(tailStartH * trunkSamples));
-            const idxEnd = Math.min(trunkSamples, Math.ceil(pH * trunkSamples));
+            const idxEnd = Math.min(grownTrunkIdx, Math.ceil(pH * trunkSamples));
             const pulseSeg = trunkPts.slice(idxStart, idxEnd + 1);
             const pColor = getTreeColorByHeight(pH);
-            const envAlpha = Math.sin(Math.min(1, pH) * Math.PI) * 0.95 + 0.15;
+            const envAlpha = (Math.sin(Math.min(1, pH) * Math.PI) * 0.95 + 0.15) * steadyPulseBlend;
 
             if (pulseSeg.length >= 2) {
               ctx.save();
@@ -1994,25 +2197,32 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
           }
         }
 
-        // 5) 13 Curved Boughs, Synchronized Branch Pulses & Radiant Bright Stars!
+        // 5) 13 Curved Boughs Unfurling Organically Bottom-to-Top + Synchronized Pulses & Radiant Bright Stars!
         const activeHoverNum = hoveredTreeStationRef.current;
         for (const spec of TREE_STATION_SPECS) {
           const portal = PORTALS[spec.stationNum - 1];
           if (!portal) continue;
+
+          // Staggered organic unfurl window aligned with the Awakening Pulse sweeping past spec.forkH!
+          const bStart = 0.18 + spec.forkH * 0.48;
+          const bGrowRaw = Math.max(0, Math.min(1, (treeMorph - bStart) / 0.28));
+          const bGrow = 1 - Math.pow(1 - bGrowRaw, 3);
+          if (bGrow <= 0.02) continue;
+
           const isHovered = activeHoverNum === spec.stationNum;
 
           const boughPts: ProjectedPt[] = [];
           const bSteps = 18;
           for (let s = 0; s <= bSteps; s++) {
-            boughPts.push(projTree(sampleTreeBranchPoint(spec, s / bSteps)));
+            boughPts.push(projTree(sampleTreeBranchPoint(spec, (s / bSteps) * bGrow)));
           }
-          const starPt = boughPts[boughPts.length - 1];
-          if (!starPt) continue;
+          const tipPt = boughPts[boughPts.length - 1];
+          if (!tipPt) continue;
 
-          // Compute synchronized ascending pulse arrival along this branch
+          // Compute synchronized ascending pulse arrival along this branch (once unfurled)
           let starPulseBoost = 0;
           const branchPulses: number[] = [];
-          if (charged) {
+          if (charged && steadyPulseBlend > 0.05 && bGrow >= 0.96) {
             for (const pH of activePulses) {
               const dt = pH - spec.forkH;
               if (dt > 0 && dt < 0.21) {
@@ -2022,19 +2232,35 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
               }
               if (dt >= 0.16 && dt <= 0.34) {
                 const bell = Math.sin(((dt - 0.16) / 0.18) * Math.PI);
-                starPulseBoost = Math.max(starPulseBoost, bell);
+                starPulseBoost = Math.max(starPulseBoost, bell * steadyPulseBlend);
               }
             }
           }
 
           // Curved branch beam
           drawSeamlessEnergyBeam(ctx, boughPts, portal.accent, {
-            baseAlpha: (isHovered ? 0.94 : 0.46 + starPulseBoost * 0.34) * treeAlpha,
+            baseAlpha:
+              (isHovered ? 0.94 : 0.46 + starPulseBoost * 0.34) *
+              treeAlpha *
+              Math.min(1, bGrow * 1.35),
             coreWidth: isHovered ? 1.5 : 0.9 + starPulseBoost * 0.35,
             glowScale: isHovered ? 1.0 : 0.62 + starPulseBoost * 0.25,
             fadeStart: true,
             fadeEnd: false,
           });
+
+          // Tiny radiant spark leading the branch tip while it unfurls outward!
+          if (bGrow < 0.94) {
+            drawOpticalStarFlare(
+              ctx,
+              tipPt.x,
+              tipPt.y,
+              Math.max(4.5, 6.8 * tipPt.scale),
+              portal.accent,
+              0.92 * treeAlpha,
+              0.92
+            );
+          }
 
           // Traveling branch pulse sparks shooting outward from trunk fork -> bright star!
           for (const bf of branchPulses) {
@@ -2051,7 +2277,7 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
                 bSeg[bSeg.length - 1].y
               );
               bg.addColorStop(0, hexToRgba(portal.accent, 0));
-              bg.addColorStop(1, `rgba(255, 255, 255, ${0.9 * treeAlpha})`);
+              bg.addColorStop(1, `rgba(255, 255, 255, ${0.9 * treeAlpha * steadyPulseBlend})`);
               traceSmoothSpline(ctx, bSeg);
               ctx.strokeStyle = bg;
               ctx.lineWidth = 2.0;
@@ -2065,71 +2291,81 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
               sparkPos.y,
               Math.max(4, 5.8 * sparkPos.scale),
               portal.accent,
-              0.92 * treeAlpha,
+              0.92 * treeAlpha * steadyPulseBlend,
               0.82
             );
           }
 
-          // Hovered star: delicate rotating Kaladesh target halo + optical hairline tether to Mini-Page card
-          if (isHovered && treeMorph >= 0.72) {
-            const ringR = Math.max(15, 21 * starPt.scale);
-            ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.strokeStyle = hexToRgba(portal.accent, 0.72 * treeAlpha);
-            ctx.lineWidth = 1.15;
-            ctx.beginPath();
-            ctx.arc(starPt.x, starPt.y, ringR, time * 1.1, time * 1.1 + Math.PI * 1.35);
-            ctx.stroke();
+          // Smooth star blossom as each bough completes its unfurl
+          const starBloom = Math.max(0, Math.min(1, (bGrow - 0.72) / 0.28));
+          const birthGlint = starBloom > 0 && starBloom < 1 ? Math.sin(starBloom * Math.PI) * 0.55 : 0;
 
-            ctx.strokeStyle = hexToRgba('#f5cc84', 0.56 * treeAlpha);
-            ctx.lineWidth = 0.85;
-            ctx.beginPath();
-            ctx.arc(starPt.x, starPt.y, ringR * 1.32, -time * 0.75, -time * 0.75 + Math.PI * 1.15);
-            ctx.stroke();
+          if (starBloom > 0.02) {
+            const starPt = tipPt;
 
-            // Optical hairline tether connecting the bright star directly to the popped-up Mini-Page edge
-            const layout = getTreeMiniPageLayout(starPt.x, starPt.y, width, height);
-            const tGrad = ctx.createLinearGradient(starPt.x, starPt.y, layout.edgeX, layout.edgeY);
-            tGrad.addColorStop(0, hexToRgba(portal.accent, 0.92 * treeAlpha));
-            tGrad.addColorStop(0.5, `rgba(255, 255, 255, ${0.72 * treeAlpha})`);
-            tGrad.addColorStop(1, hexToRgba(portal.accent, 0.25 * treeAlpha));
-            ctx.beginPath();
-            ctx.moveTo(starPt.x, starPt.y);
-            ctx.lineTo(layout.edgeX, layout.edgeY);
-            ctx.strokeStyle = hexToRgba(portal.accent, 0.26 * treeAlpha);
-            ctx.lineWidth = 4.2;
-            ctx.stroke();
-            ctx.strokeStyle = tGrad;
-            ctx.lineWidth = 1.25;
-            ctx.stroke();
-            ctx.restore();
+            // Hovered star: delicate rotating Kaladesh target halo + optical hairline tether to Mini-Page card
+            if (isHovered && treeActiveNow) {
+              const ringR = Math.max(15, 21 * starPt.scale);
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              ctx.strokeStyle = hexToRgba(portal.accent, 0.72 * treeAlpha);
+              ctx.lineWidth = 1.15;
+              ctx.beginPath();
+              ctx.arc(starPt.x, starPt.y, ringR, time * 1.1, time * 1.1 + Math.PI * 1.35);
+              ctx.stroke();
+
+              ctx.strokeStyle = hexToRgba('#f5cc84', 0.56 * treeAlpha);
+              ctx.lineWidth = 0.85;
+              ctx.beginPath();
+              ctx.arc(starPt.x, starPt.y, ringR * 1.32, -time * 0.75, -time * 0.75 + Math.PI * 1.15);
+              ctx.stroke();
+
+              const layout = getTreeMiniPageLayout(starPt.x, starPt.y, width, height);
+              const tGrad = ctx.createLinearGradient(starPt.x, starPt.y, layout.edgeX, layout.edgeY);
+              tGrad.addColorStop(0, hexToRgba(portal.accent, 0.92 * treeAlpha));
+              tGrad.addColorStop(0.5, `rgba(255, 255, 255, ${0.72 * treeAlpha})`);
+              tGrad.addColorStop(1, hexToRgba(portal.accent, 0.25 * treeAlpha));
+              ctx.beginPath();
+              ctx.moveTo(starPt.x, starPt.y);
+              ctx.lineTo(layout.edgeX, layout.edgeY);
+              ctx.strokeStyle = hexToRgba(portal.accent, 0.26 * treeAlpha);
+              ctx.lineWidth = 4.2;
+              ctx.stroke();
+              ctx.strokeStyle = tGrad;
+              ctx.lineWidth = 1.25;
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // Radiant Station Bright Star
+            const twinkle =
+              0.88 + 0.12 * Math.sin(time * (2.2 + (spec.stationNum % 4) * 0.45) + spec.stationNum);
+            const starSize =
+              Math.max(
+                4.5,
+                (8.2 + starPulseBoost * 5.2 + birthGlint * 5.5 + (isHovered ? 6.2 : 0)) *
+                  starPt.scale *
+                  (0.45 + 0.55 * starBloom)
+              ) * twinkle;
+
+            drawOpticalStarFlare(
+              ctx,
+              starPt.x,
+              starPt.y,
+              starSize,
+              portal.accent,
+              Math.min(1, (0.76 + starPulseBoost * 0.24 + (isHovered ? 0.24 : 0)) * treeAlpha * starBloom),
+              0.95 + starPulseBoost * 0.42 + birthGlint + (isHovered ? 0.48 : 0)
+            );
+
+            nextTreeStars.push({
+              stationNum: spec.stationNum,
+              portal,
+              x: starPt.x,
+              y: starPt.y,
+              scale: starPt.scale,
+            });
           }
-
-          // Radiant Station Bright Star
-          const twinkle = 0.88 + 0.12 * Math.sin(time * (2.2 + (spec.stationNum % 4) * 0.45) + spec.stationNum);
-          const starSize =
-            Math.max(
-              5.5,
-              (8.2 + starPulseBoost * 5.2 + (isHovered ? 6.2 : 0)) * starPt.scale
-            ) * twinkle;
-
-          drawOpticalStarFlare(
-            ctx,
-            starPt.x,
-            starPt.y,
-            starSize,
-            portal.accent,
-            Math.min(1, (0.76 + starPulseBoost * 0.24 + (isHovered ? 0.24 : 0)) * treeAlpha),
-            0.95 + starPulseBoost * 0.42 + (isHovered ? 0.48 : 0)
-          );
-
-          nextTreeStars.push({
-            stationNum: spec.stationNum,
-            portal,
-            x: starPt.x,
-            y: starPt.y,
-            scale: starPt.scale,
-          });
         }
 
         // Save live star screen coordinates for mouse-proximity hover detection
@@ -2513,6 +2749,13 @@ export const Worldline3DStage: React.FC<Worldline3DStageProps> = ({
     if (!isScrubbingRef.current) return;
     isScrubbingRef.current = false;
     event.currentTarget.releasePointerCapture(event.pointerId);
+    if (targetZRef.current > LAST_STATION_Z) {
+      startTreeFlip(targetZRef.current >= LAST_STATION_Z + 110 ? 1 : 0);
+      return;
+    }
+    if (treeFlipRef.current > 0.01) {
+      startTreeFlip(0, 720, true);
+    }
     scheduleProximitySnap();
   };
 
