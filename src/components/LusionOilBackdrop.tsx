@@ -732,8 +732,8 @@ export const LusionOilBackdrop = React.forwardRef<LusionOilBackdropHandle, Lusio
             applySplat(s, aspect);
           }
 
-          // Gentle ambient oil-paint currents drifting behind the tree canopy so the painting stays alive
-          if (charged && now - lastAmbientSplat > 520) {
+          // Gentle ambient oil-paint currents drifting sparsely behind the tree canopy
+          if (charged && now - lastAmbientSplat > 1150) {
             lastAmbientSplat = now;
             const a = simTime * 0.42;
             const nx = 0.5 + Math.cos(a) * 0.34;
@@ -743,12 +743,12 @@ export const LusionOilBackdrop = React.forwardRef<LusionOilBackdropHandle, Lusio
               {
                 nx,
                 ny,
-                vx: -Math.sin(a) * 9.5,
-                vy: Math.cos(a * 1.35) * 9.5,
-                r: c[0] * 0.26,
-                g: c[1] * 0.26,
-                b: c[2] * 0.26,
-                radius: 0.0085,
+                vx: -Math.sin(a) * 9.0,
+                vy: Math.cos(a * 1.35) * 9.0,
+                r: c[0] * 0.18,
+                g: c[1] * 0.18,
+                b: c[2] * 0.18,
+                radius: 0.0078,
               },
               aspect
             );
@@ -794,21 +794,21 @@ export const LusionOilBackdrop = React.forwardRef<LusionOilBackdropHandle, Lusio
           blit(velocity.write);
           velocity.swap();
 
-          // 6. Advect velocity
+          // 6. Advect velocity (snappy fluid settle ~1.1s)
           gl.useProgram(advectionProg.program);
           gl.uniform2f(advectionProg.uniforms.texelSize, 1 / simW, 1 / simH);
           gl.uniform1i(advectionProg.uniforms.uVelocity, velocity.read.attach(0));
           gl.uniform1i(advectionProg.uniforms.uSource, velocity.read.attach(0));
           gl.uniform1f(advectionProg.uniforms.dt, dt);
-          gl.uniform1f(advectionProg.uniforms.dissipation, 0.92);
+          gl.uniform1f(advectionProg.uniforms.dissipation, 1.75);
           blit(velocity.write);
           velocity.swap();
 
-          // 7. Advect oil-paint dye
+          // 7. Advect oil-paint dye (crisp Lusion ~0.85s smooth dissipation!)
           gl.uniform2f(advectionProg.uniforms.texelSize, 1 / dyeW, 1 / dyeH);
           gl.uniform1i(advectionProg.uniforms.uVelocity, velocity.read.attach(0));
           gl.uniform1i(advectionProg.uniforms.uSource, dye.read.attach(1));
-          gl.uniform1f(advectionProg.uniforms.dissipation, 0.52);
+          gl.uniform1f(advectionProg.uniforms.dissipation, 2.65);
           blit(dye.write);
           dye.swap();
 
@@ -971,8 +971,8 @@ void main(){
           b.y += b.vy * dtScale;
           b.vx *= 0.96;
           b.vy *= 0.96;
-          b.r += 0.45 * dtScale;
-          b.life -= 0.014 * dtScale;
+          b.r += 0.65 * dtScale;
+          b.life -= 0.036 * dtScale;
           if (b.life <= 0) {
             blobs.splice(i, 1);
             continue;
